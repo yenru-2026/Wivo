@@ -2,6 +2,8 @@
  * A patient who uses the pill box.
  * Owner: Member 2 (Users and menus).
  * Stores the patient's medicines in a plain array with its own counter.
+ * showMenu() is a temporary console menu: it asks questions and prints what
+ * PillBoxController returns. The GUI replaces it later.
  */
 public class Patient extends User {
 
@@ -59,7 +61,7 @@ public class Patient extends User {
         return null;
     }
 
-    /** Lets the patient choose LOUD, VIBRATE or BOTH. */
+    /** Console only: lets the patient choose LOUD, VIBRATE or BOTH. */
     public void changeAlarmMode() {
         System.out.println("1. LOUD   2. VIBRATE   3. BOTH");
         int c = InputHelper.readInt("Choose alarm mode: ", 1, 3);
@@ -69,12 +71,12 @@ public class Patient extends User {
         System.out.println("Alarm mode set to " + alarmMode + ".");
     }
 
-    /** Patient text menu. */
+    /** Patient text menu (temporary, for testing the backend). */
     @Override
     public void showMenu(PillBoxController controller) {
         int choice;
         do {
-            System.out.println("\n===== PILL BOX - PATIENT (" + name + ") =====");
+            System.out.println("\n===== PILL BOX DISPLAY - PATIENT (" + name + ") =====");
             System.out.println("1. View today's schedule");
             System.out.println("2. Confirm dose taken");
             System.out.println("3. Check dose history");
@@ -83,15 +85,35 @@ public class Patient extends User {
             System.out.println("6. Change alarm mode");
             System.out.println("0. Logout");
             choice = InputHelper.readInt("Choose: ", 0, 6);
-            switch (choice) {
-                case 1: controller.showSchedule(this); break;
-                case 2: controller.confirmDose(this); break;
-                case 3: controller.showHistory(this); break;
-                case 4: controller.askHabitTips(this); break;
-                case 5: controller.pressEmergency(this); break;
-                case 6: changeAlarmMode(); break;
-                case 0: System.out.println("Logged out."); break;
-                default: break;
+            try {
+                switch (choice) {
+                    case 1:
+                        System.out.println(controller.getScheduleText(this));
+                        break;
+                    case 2:
+                        String medId = InputHelper.readNonEmpty("Medicine id: ");
+                        System.out.println(controller.confirmDose(this, medId));
+                        break;
+                    case 3:
+                        System.out.println(controller.getHistoryText(this));
+                        break;
+                    case 4:
+                        System.out.println(controller.getHabitTipsText(this));
+                        break;
+                    case 5:
+                        System.out.println(controller.pressEmergency(this));
+                        break;
+                    case 6:
+                        changeAlarmMode();
+                        break;
+                    case 0:
+                        System.out.println("Logged out.");
+                        break;
+                    default:
+                        break;
+                }
+            } catch (PillBoxException e) {
+                System.out.println("Error: " + e.getMessage());
             }
         } while (choice != 0);
     }

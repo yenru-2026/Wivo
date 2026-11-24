@@ -1,6 +1,9 @@
 /**
- * Main controller: start menu, login, simulated clock and the feature methods
- * that the Patient and Caregiver menus call.
+ * The "kitchen" of the program: all the business logic lives here.
+ * RULE: no System.out and no Scanner in this class. Methods take parameters and
+ * RETURN results (usually text), or throw a custom exception for invalid cases.
+ * The console menus (ConsoleApp, Patient.showMenu, Caregiver.showMenu) and later
+ * the GUI call these methods and decide how to show the result.
  * Owner: Member 1 (Core and schedule). Methods marked TODO name the member who fills them in.
  */
 public class PillBoxController {
@@ -65,31 +68,19 @@ public class PillBoxController {
         return null;
     }
 
-    // ---------- main loop ----------
+    // ---------- start and stop ----------
 
-    /** Runs the program: load data, show the start menu, save on exit. */
-    public void run() {
+    /** Loads data from the .txt files. If there is no data yet, creates demo accounts. */
+    public void initialize() {
         files.loadAll(this);
         if (patientCount == 0 && caregiverCount == 0) {
             loadDemoData();
         }
-        int choice;
-        do {
-            System.out.println("\n===== SMART PILL BOX SIMULATOR =====");
-            System.out.println("Simulated time: " + currentDay + " " + currentTime);
-            System.out.println("1. Login");
-            System.out.println("2. Register account");
-            System.out.println("3. Set simulated day and time");
-            System.out.println("0. Exit");
-            choice = InputHelper.readInt("Choose: ", 0, 3);
-            switch (choice) {
-                case 1: login(); break;
-                case 2: registerAccount(); break;
-                case 3: simulateTime(); break;
-                case 0: files.saveAll(this); System.out.println("Data saved. Goodbye."); break;
-                default: break;
-            }
-        } while (choice != 0);
+    }
+
+    /** Saves all data to the .txt files (call this when the program exits). */
+    public void saveAll() {
+        files.saveAll(this);
     }
 
     /** Temporary accounts so the team can test before file loading works. */
@@ -104,168 +95,249 @@ public class PillBoxController {
         addCaregiver(siti);
     }
 
-    /** Asks for id and password, then opens that user's menu. */
-    private void login() {
-        String id = InputHelper.readLine("User id: ");
-        String pw = InputHelper.readLine("Password: ");
+    // ---------- login ----------
+
+    /** Returns the Patient or Caregiver with this id and password, or throws LoginFailedException. */
+    public User login(String id, String password) throws LoginFailedException {
         User user = findPatient(id);
         if (user == null) {
             user = findCaregiver(id);
         }
-        if (user != null && user.checkPassword(pw)) {
-            user.showMenu(this);
+        if (user == null || !user.checkPassword(password)) {
+            throw new LoginFailedException("Wrong id or password.");
+        }
+        return user;
+    }
+
+    // ---------- simulated clock and alarms (Member 1) ----------
+
+    public String getCurrentDay() { return currentDay; }
+
+    public String getCurrentTime() { return currentTime; }
+
+    /** Sets the simulated day (MON to SUN) and time (HH:mm). Throws InvalidInputException if wrong. */
+    public void setSimulatedTime(String day, String time) throws InvalidInputException {
+        boolean validDay = false;
+        for (int i = 0; i < AlarmSchedule.DAYS.length; i++) {
+            if (AlarmSchedule.DAYS[i].equals(day)) {
+                validDay = true;
+            }
+        }
+        if (!validDay) {
+            throw new InvalidInputException("Day must be MON, TUE, WED, THU, FRI, SAT or SUN.");
+        }
+        if (time == null || !time.matches("([01][0-9]|2[0-3]):[0-5][0-9]")) {
+            throw new InvalidInputException("Time must be in HH:mm format, e.g. 08:00.");
+        }
+        currentDay = day;
+        currentTime = time;
+    }
+
+    /**
+     * Checks every patient for doses due at the simulated day and time, opens today's
+     * compartment and returns the alarm text. Returns an empty string if nothing is due.
+     * TODO (Member 1): when the patient does not take the dose in time, record MISSED
+     * and call alerts.missedDoseAlert(...).
+     */
+    public String getDueAlarmText() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < patientCount; i++) {
+            Patient p = patients[i];
+            schedule.rebuild(p);
+            Medication[] due = schedule.checkDue(currentDay, currentTime);
+            if (due.length > 0) {
+                schedule.getCompartment(currentDay).openLid();
+            }
+            for (int d = 0; d < due.length; d++) {
+                sb.append(buildAlarmText(p, due[d])).append("\n");
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    /** Builds the alarm text for one dose, depending on the patient's alarm mode. */
+    public String buildAlarmText(Patient p, Medication m) {
+        String mode = p.getAlarmMode();
+        String signal;
+        if (mode.equals("VIBRATE")) {
+            signal = "~~~ VIBRATING ~~~";
+        } else if (mode.equals("BOTH")) {
+            signal = "*** ALARM (LOUD x3) *** ~~~ VIBRATING ~~~";
         } else {
-            System.out.println("Wrong id or password.");
+            signal = "*** ALARM (LOUD x3) ***";
         }
-    }
-
-    /** TODO (Member 2): create a new Patient or Caregiver account with validated input. */
-    private void registerAccount() {
-        System.out.println("TODO: register account (Member 2).");
-    }
-
-    /** Lets the tester set the simulated day and time so alarms can be shown in a demo. */
-    public void simulateTime() {
-        for (int i = 0; i < 7; i++) {
-            System.out.println((i + 1) + ". " + AlarmSchedule.DAYS[i]);
-        }
-        int d = InputHelper.readInt("Choose day: ", 1, 7);
-        String t = InputHelper.readLine("Time (HH:mm, e.g. 08:00): ");
-        if (!t.matches("([01][0-9]|2[0-3]):[0-5][0-9]")) {
-            System.out.println("Invalid time format. Time not changed.");
-            return;
-        }
-        currentDay = AlarmSchedule.DAYS[d - 1];
-        currentTime = t;
-        System.out.println("Simulated time is now " + currentDay + " " + currentTime + ".");
-        // TODO (Member 1): for every patient, call schedule.checkDue(...) and triggerAlarm(...).
-    }
-
-    /** TODO (Member 1): print an alarm using the patient's alarm mode, then ask Taken/Skipped. */
-    public void triggerAlarm(Patient p, Medication m) {
-        System.out.println("*** ALARM [" + p.getAlarmMode() + "]: time to take "
-                + m.getName() + " " + m.getDose() + " ***");
+        return "[PILL BOX - " + p.getName() + "] " + signal + " Time to take "
+                + m.getName() + " " + m.getDose() + " (compartment " + currentDay + " open)";
     }
 
     // ---------- patient features ----------
 
-    /** Shows the medicines due today. */
-    public void showSchedule(Patient p) {
+    /** Returns the text of the medicines due today. */
+    public String getScheduleText(Patient p) {
         schedule.rebuild(p);
         Compartment c = schedule.getCompartment(currentDay);
-        System.out.println("\nCompartment " + currentDay + ":");
+        StringBuilder sb = new StringBuilder();
+        sb.append("Compartment ").append(currentDay).append(":\n");
         if (c.getMedCount() == 0) {
-            System.out.println("No medicine today.");
-            return;
+            sb.append("No medicine today.");
+            return sb.toString();
         }
         for (int i = 0; i < c.getMedCount(); i++) {
             Medication m = c.getMedication(i);
-            System.out.println("- " + m.getTime() + "  " + m.getName() + " " + m.getDose()
-                    + "  (stock: " + m.getStock() + ")");
+            sb.append("- ").append(m.getTime()).append("  ").append(m.getName())
+                    .append(" ").append(m.getDose())
+                    .append("  (stock: ").append(m.getStock()).append(")\n");
             if (!m.getRemarks().isEmpty()) {
-                System.out.println("    Note: " + m.getRemarks());
+                sb.append("    Note: ").append(m.getRemarks()).append("\n");
             }
         }
+        return sb.toString().trim();
     }
 
     /**
-     * TODO (Member 3): choose a medicine, add a TAKEN DoseLog, call deductStock(),
-     * and if isLowStock() send alerts.lowStockAlert(...) to the linked caregiver.
+     * Records a dose as TAKEN, reduces stock and checks low stock.
+     * TODO (Member 3): find the medicine with p.findMedication(medId) (throw
+     * MedicationNotFoundException if null), throw OutOfStockException if stock is 0,
+     * add a DoseLog with addLog(...), call deductStock(), and if isLowStock() send
+     * alerts.lowStockAlert(...) to the linked caregiver. Return a short result message.
      */
-    public void confirmDose(Patient p) {
-        System.out.println("TODO: confirm dose (Member 3).");
+    public String confirmDose(Patient p, String medId)
+            throws MedicationNotFoundException, OutOfStockException {
+        return "TODO (Member 3): confirm dose.";
     }
 
-    /** Prints this patient's dose history. */
-    public void showHistory(Patient p) {
-        boolean found = false;
+    /** Returns this patient's dose history as text. */
+    public String getHistoryText(Patient p) {
+        StringBuilder sb = new StringBuilder();
         for (int i = 0; i < logCount; i++) {
             if (logs[i].getPatientId().equals(p.getId())) {
-                System.out.println(logs[i]);
-                found = true;
+                sb.append(logs[i]).append("\n");
             }
         }
-        if (!found) {
-            System.out.println("No dose history yet.");
+        if (sb.length() == 0) {
+            return "No dose history yet.";
         }
+        return sb.toString().trim();
     }
 
-    /** Example of the AI flow: build prompt, ask, log, fallback on AIServiceException. */
-    public void askHabitTips(Patient p) {
+    /**
+     * Asks the AI for habit tips. If the AI is unavailable, catches AIServiceException
+     * and returns a fallback message instead, so the program keeps working.
+     */
+    public String getHabitTipsText(Patient p) {
         int taken = countStatus(p.getId(), "TAKEN");
         int missed = countStatus(p.getId(), "MISSED");
         String prompt = "A patient took " + taken + " doses and missed " + missed
                 + " doses recently. Give 3 short, friendly habit tips to help remember"
                 + " medicine. Do not suggest doses or changing medicine. Use plain text.";
+        String text;
         try {
             String reply = ai.ask(prompt);
             ai.logReply(p.getId(), prompt, reply);
-            System.out.println("\nAI coach:\n" + reply);
+            text = "AI coach:\n" + reply;
         } catch (AIServiceException e) {
-            System.out.println("AI coach is unavailable (" + e.getMessage() + ").");
-            System.out.println("Tip: keep your pill box next to something you use daily.");
+            text = "AI coach is unavailable (" + e.getMessage() + ").\n"
+                    + "Tip: keep your pill box next to something you use daily.";
         }
-        System.out.println("(General tips only. Ask your doctor or pharmacist for medical advice.)");
+        return text + "\n(General tips only. Ask your doctor or pharmacist for medical advice.)";
     }
 
-    /** Simulated emergency: sends a message to the linked caregiver. */
-    public void pressEmergency(Patient p) {
+    /** Simulated emergency: alerts the linked caregiver. Returns the alert text. */
+    public String pressEmergency(Patient p) throws InvalidInputException {
         Caregiver c = findCaregiver(p.getCaregiverId());
         if (c == null) {
-            System.out.println("No caregiver linked to this patient.");
-            return;
+            throw new InvalidInputException("No caregiver linked to this patient.");
         }
-        alerts.sendAlert(c, "EMERGENCY: " + p.getName() + " pressed the emergency button.");
+        return alerts.sendAlert(c, "EMERGENCY: " + p.getName() + " pressed the emergency button.");
     }
 
     // ---------- caregiver features ----------
 
-    /** TODO (Member 2): create a patient, link it to this caregiver and the caregiver to it. */
-    public void registerPatient(Caregiver c) {
-        System.out.println("TODO: register patient (Member 2).");
+    /**
+     * Creates a patient, links it to this caregiver (and the caregiver to the patient).
+     * TODO (Member 2): validate id, name and password (not empty, no '|', id not already
+     * used, alarmMode LOUD/VIBRATE/BOTH) and throw InvalidInputException if wrong.
+     * Return a short result message.
+     */
+    public String registerPatient(Caregiver c, String id, String name, String password,
+                                  String alarmMode) throws InvalidInputException {
+        return "TODO (Member 2): register patient.";
     }
 
-    /** TODO (Member 3): add or edit a Medication for one of the caregiver's patients. */
-    public void updateMedicines(Caregiver c) {
-        System.out.println("TODO: add/update medicines (Member 3).");
+    /**
+     * Adds a medicine for one of the caregiver's patients.
+     * TODO (Member 3): check the caregiver looks after the patient, validate time (HH:mm),
+     * days (DAILY or MON,WED,...) and stock, then call patient.addMedication(...).
+     * Throw InvalidInputException if anything is wrong. Return a short result message.
+     */
+    public String addMedicine(Caregiver c, String patientId, String medId, String name,
+                              String dose, String time, String days, int stock,
+                              String remarks) throws InvalidInputException {
+        return "TODO (Member 3): add medicine.";
     }
 
-    /** Prints stock for every medicine of the caregiver's patients. */
-    public void checkStock(Caregiver c) {
+    /** Returns stock for every medicine of the caregiver's patients. */
+    public String getStockText(Caregiver c) {
+        StringBuilder sb = new StringBuilder();
         for (int i = 0; i < c.getPatientCount(); i++) {
             Patient p = findPatient(c.getPatientId(i));
             if (p == null) continue;
-            System.out.println("Patient " + p.getName() + ":");
+            sb.append("Patient ").append(p.getName()).append(":\n");
             for (int m = 0; m < p.getMedCount(); m++) {
                 Medication med = p.getMedication(m);
-                String flag = med.isLowStock() ? "  <-- LOW STOCK" : "";
-                System.out.println("  " + med.getName() + ": " + med.getStock() + " left" + flag);
+                sb.append("  ").append(med.getName()).append(": ")
+                        .append(med.getStock()).append(" left");
+                if (med.isLowStock()) {
+                    sb.append("  <-- LOW STOCK");
+                }
+                sb.append("\n");
             }
         }
+        if (sb.length() == 0) {
+            return "No patients or medicines yet.";
+        }
+        return sb.toString().trim();
     }
 
-    /** TODO (Member 3): read logs/caregiver_alerts.txt and show alerts for this caregiver. */
-    public void showMissedAlerts(Caregiver c) {
-        System.out.println("TODO: show alerts (Member 3).");
+    /**
+     * Returns the alerts saved for this caregiver.
+     * TODO (Member 3): read logs/caregiver_alerts.txt and keep the lines whose caregiverId
+     * matches c.getId().
+     */
+    public String getAlertsText(Caregiver c) {
+        return "TODO (Member 3): show alerts.";
     }
 
-    /** Prints the dose log of every patient this caregiver looks after. */
-    public void showDoseLog(Caregiver c) {
+    /** Returns the dose log of every patient this caregiver looks after. */
+    public String getDoseLogText(Caregiver c) {
+        StringBuilder sb = new StringBuilder();
         for (int i = 0; i < logCount; i++) {
             if (c.looksAfter(logs[i].getPatientId())) {
-                System.out.println(logs[i].getPatientId() + "  " + logs[i]);
+                sb.append(logs[i].getPatientId()).append("  ").append(logs[i]).append("\n");
             }
         }
+        if (sb.length() == 0) {
+            return "No dose log yet.";
+        }
+        return sb.toString().trim();
     }
 
-    /** TODO (Member 4): build report with reports.generateWeeklyReport(...) and save it. */
-    public void showWeeklyReport(Caregiver c) {
-        System.out.println("TODO: weekly report (Member 4).");
+    /**
+     * Returns the weekly report text for one of this caregiver's patients.
+     * TODO (Member 4): find the patient (throw InvalidInputException if not found or not
+     * linked), get an AI suggestion (catch AIServiceException, see getHabitTipsText),
+     * call reports.generateWeeklyReport(...) and reports.saveToFile(...).
+     */
+    public String getWeeklyReportText(Caregiver c, String patientId) throws InvalidInputException {
+        return "TODO (Member 4): weekly report.";
     }
 
-    /** TODO (Member 4): AI summary of a patient's week, with fallback. See askHabitTips. */
-    public void askAISummary(Caregiver c) {
-        System.out.println("TODO: AI summary (Member 4).");
+    /**
+     * Returns an AI summary of one patient's week.
+     * TODO (Member 4): same pattern as getHabitTipsText, with a fallback message.
+     */
+    public String getAISummaryText(Caregiver c, String patientId) throws InvalidInputException {
+        return "TODO (Member 4): AI summary.";
     }
 
     // ---------- helper ----------
