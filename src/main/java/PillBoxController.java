@@ -329,7 +329,25 @@ public class PillBoxController {
      * call reports.generateWeeklyReport(...) and reports.saveToFile(...).
      */
     public String getWeeklyReportText(Caregiver c, String patientId) throws InvalidInputException {
-        return "TODO (Member 4): weekly report.";
+        Patient p = findPatient(patientId);
+        if (p == null || !c.looksAfter(patientId)) {
+            throw new InvalidInputException("Patient not found or not linked to you.");
+        }
+
+        int taken = countStatus(patientId, "TAKEN");
+        int missed = countStatus(patientId, "MISSED");
+        int skipped = countStatus(patientId, "SKIPPED");
+
+        String aiTip = "";
+        try {
+            aiTip = ai.getWeeklyTip(patientId, taken, missed, skipped);
+        } catch (AIServiceException e) {
+            aiTip = "AI suggestion unavailable (" + e.getMessage() + "). Keep a consistent daily routine.";
+        }
+
+        String reportText = reports.generateWeeklyReport(p, logs, logCount, aiTip);
+        String filePath = reports.saveToFile(patientId, reportText);
+        return reportText + "\n\n[Saved to " + filePath + "]";
     }
 
     /**
@@ -337,7 +355,28 @@ public class PillBoxController {
      * TODO (Member 4): same pattern as getHabitTipsText, with a fallback message.
      */
     public String getAISummaryText(Caregiver c, String patientId) throws InvalidInputException {
-        return "TODO (Member 4): AI summary.";
+        Patient p = findPatient(patientId);
+        if (p == null || !c.looksAfter(patientId)) {
+            throw new InvalidInputException("Patient not found or not linked to you.");
+        }
+
+        int taken = countStatus(patientId, "TAKEN");
+        int missed = countStatus(patientId, "MISSED");
+        int skipped = countStatus(patientId, "SKIPPED");
+
+        String prompt = "Patient " + p.getName() + " had " + taken + " taken, " + missed
+                + " missed, and " + skipped + " skipped doses this week. "
+                + "Give a short 2-sentence summary for their caregiver with a practical reminder tip. "
+                + "Do not give medical dosage advice. Use plain text.";
+        try {
+            String reply = ai.ask(prompt);
+            ai.logReply(patientId, prompt, reply);
+            return "AI Weekly Summary (" + p.getName() + "):\n" + reply
+                    + "\n(General guidance only. Consult a doctor or pharmacist for medical advice.)";
+        } catch (AIServiceException e) {
+            return "AI summary unavailable (" + e.getMessage() + ").\n"
+                    + "Summary: " + p.getName() + " took " + taken + " doses and missed " + missed + " doses this week.";
+        }
     }
 
     // ---------- helper ----------
