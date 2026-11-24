@@ -1,0 +1,2 @@
+M001|P001|Metformin|500mg|08:00|DAILY|6|May cause nausea
+M002|P001|Vitamin D|1000IU|20:00|MON,WED,FRI|20|Take after food

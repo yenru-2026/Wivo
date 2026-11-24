@@ -1,0 +1,3 @@
+API_KEY=your_key_here
+API_URL=put_the_endpoint_url_from_the_ILMUCode_guide_here
+MODEL=put_the_model_name_from_the_guide_here
