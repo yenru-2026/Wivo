@@ -19,12 +19,14 @@ public class ConsoleApp {
             System.out.println("1. Login");
             System.out.println("2. Register account");
             System.out.println("3. Set simulated day and time");
+            System.out.println("4. Simulate: time passed, dose not taken (MISSED)");
             System.out.println("0. Exit");
-            choice = InputHelper.readInt("Choose: ", 0, 3);
+            choice = InputHelper.readInt("Choose: ", 0, 4);
             switch (choice) {
                 case 1: login(); break;
                 case 2: System.out.println("TODO: register account (Member 2)."); break;
                 case 3: setTime(); break;
+                case 4: System.out.println(controller.markMissedDoses()); break;
                 case 0:
                     controller.saveAll();
                     System.out.println("Data saved. Goodbye.");
