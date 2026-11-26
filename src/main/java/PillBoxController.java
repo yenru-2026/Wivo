@@ -344,8 +344,34 @@ public class PillBoxController {
      */
     public String registerPatient(Caregiver c, String id, String name, String password,
                                   String alarmMode) throws InvalidInputException {
-        return "TODO (Member 2): register patient.";
+
+        if (!InputHelper.isValidId(id)) {
+            throw new InvalidInputException("Id must be 3-10 letters/digits, e.g. P002.");
+        }
+        if (!InputHelper.isValidName(name)) {
+            throw new InvalidInputException("Name cannot be empty and must not contain '|'.");
+        }
+        if (!InputHelper.isValidPassword(password)) {
+            throw new InvalidInputException("Password must be at least 4 characters and must not contain '|'.");
+        }
+        if (!alarmMode.equals("LOUD") && !alarmMode.equals("VIBRATE") && !alarmMode.equals("BOTH")) {
+            throw new InvalidInputException("Alarm mode must be LOUD, VIBRATE or BOTH.");
+        }
+        if (findPatient(id) != null || findCaregiver(id) != null) {
+            throw new InvalidInputException("Id " + id + " is already used.");
+        }
+        if (c.getPatientCount() >= Caregiver.MAX_PATIENTS) {
+            throw new InvalidInputException("You already look after the maximum number of patients.");
+        }
+        Patient p = new Patient(id, name, password, alarmMode);
+        if (!addPatient(p)) {
+            throw new InvalidInputException("The system is full, cannot add more patients.");
+        }
+        c.addPatientId(id);
+        p.setCaregiverId(c.getId());
+        return "Patient " + name + " (" + id + ") registered and linked to you.";
     }
+    
 
     /**
      * Adds a medicine for one of the caregiver's patients.
