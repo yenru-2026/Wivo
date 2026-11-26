@@ -267,8 +267,8 @@ public class PillBoxController {
      * alerts.lowStockAlert(...) to the linked caregiver. Return a short result message.
      * Tip: use getSimulatedDate() as the date of the DoseLog.
      */
-        public String confirmDose(Patient p, String medId)
-            throws MedicationNotFoundException, OutOfStockException {
+    public String confirmDose(Patient p, String medId)
+        throws MedicationNotFoundException, OutOfStockException {
             Medication med = p.findMedication(medId);
             if (med == null) {
                 throw new MedicationNotFoundException("No medicine with id " + medId + ".");
