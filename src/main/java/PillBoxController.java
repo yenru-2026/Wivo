@@ -267,10 +267,27 @@ public class PillBoxController {
      * alerts.lowStockAlert(...) to the linked caregiver. Return a short result message.
      * Tip: use getSimulatedDate() as the date of the DoseLog.
      */
-    public String confirmDose(Patient p, String medId)
+        public String confirmDose(Patient p, String medId)
             throws MedicationNotFoundException, OutOfStockException {
-        return "TODO (Member 3): confirm dose.";
-    }
+            Medication med = p.findMedication(medId);
+            if (med == null) {
+                throw new MedicationNotFoundException("No medicine with id " + medId + ".");
+            }
+            if (med.getStock() == 0) {
+                throw new OutOfStockException(med.getName() + " has no pills left.");
+            }
+            addLog(new DoseLog(p.getId(), med.getName(), getSimulatedDate(), med.getTime(), "TAKEN"));
+            med.deductStock();
+
+            String result = "Dose confirmed: " + med.getName() + ". Stock left: " + med.getStock() + ".";
+            if (med.isLowStock()) {
+                Caregiver c = findCaregiver(p.getCaregiverId());
+                if (c != null) {
+                    result = result + "\n" + alerts.lowStockAlert(c, p, med);
+                }
+            }
+            return result;
+        }
 
     /** Returns this patient's dose history as text. */
     public String getHistoryText(Patient p) {
