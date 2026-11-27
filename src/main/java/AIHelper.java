@@ -128,4 +128,29 @@ public class AIHelper {
         }
         throw new AIServiceException("unexpected reply from AI");
     }
+    public String getMissedDoseAdvice(String patientId, String medName, int hoursLate) throws AIServiceException {
+        String prompt = "I am taking " + medName + " and missed my dose by " + hoursLate
+                + " hours. Should I take it now or wait for the next dose? "
+                + "Answer in one short plain sentence without formatting.";
+        String reply = ask(prompt);
+        logReply(patientId, prompt, reply);
+        return reply;
+    }
+
+    public String getFoodWarning(String patientId, String medName) throws AIServiceException {
+        String prompt = "List up to 3 foods or drinks to avoid when taking " + medName
+                + ". Reply as a short comma-separated list, or 'None'.";
+        String reply = ask(prompt);
+        logReply(patientId, prompt, reply);
+        return reply;
+    }
+
+    public String getWeeklyTip(String patientId, int taken, int missed, int skipped) throws AIServiceException {
+        String prompt = "A patient took " + taken + " doses, missed " + missed
+                + ", and skipped " + skipped + " this week. Give one short encouraging tip "
+                + "to improve adherence in one plain sentence.";
+        String reply = ask(prompt);
+        logReply(patientId, prompt, reply);
+        return reply;
+    }
 }

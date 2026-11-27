@@ -1,3 +1,7 @@
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
+
 /**
  * The "kitchen" of the program: all the business logic lives here.
  * RULE: no System.out and no Scanner in this class. Methods take parameters and
@@ -136,8 +140,7 @@ public class PillBoxController {
     /**
      * Checks every patient for doses due at the simulated day and time, opens today's
      * compartment and returns the alarm text. Returns an empty string if nothing is due.
-     * TODO (Member 1): when the patient does not take the dose in time, record MISSED
-     * and call alerts.missedDoseAlert(...).
+     * Doses that nobody takes are marked MISSED later by markMissedDoses().
      */
     public String getDueAlarmText() {
         StringBuilder sb = new StringBuilder();
@@ -170,6 +173,68 @@ public class PillBoxController {
                 + m.getName() + " " + m.getDose() + " (compartment " + currentDay + " open)";
     }
 
+    /**
+     * Returns the real calendar date (yyyy-MM-dd) of the simulated day in this week.
+     * Example: if the simulated day is WED, this returns this week's Wednesday.
+     * Use it as the date when you create a DoseLog, so logs match the simulated clock.
+     */
+    public String getSimulatedDate() {
+        int index = 0;
+        for (int i = 0; i < AlarmSchedule.DAYS.length; i++) {
+            if (AlarmSchedule.DAYS[i].equals(currentDay)) {
+                index = i;
+            }
+        }
+        LocalDate monday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        return monday.plusDays(index).toString();
+    }
+
+    /** True if a log already exists for this patient, medicine, date and dose time. */
+    private boolean hasLog(String patientId, String medName, String date, String time) {
+        for (int i = 0; i < logCount; i++) {
+            if (logs[i].getPatientId().equals(patientId)
+                    && logs[i].getMedName().equals(medName)
+                    && logs[i].getDate().equals(date)
+                    && logs[i].getTime().equals(time)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Simulates "time passed and nobody opened the lid".
+     * For every patient, each dose scheduled today at or before the simulated time
+     * that has no log yet is recorded as MISSED, and the linked caregiver is alerted.
+     * Returns text describing what happened (or "No missed doses.").
+     */
+    public String markMissedDoses() {
+        StringBuilder sb = new StringBuilder();
+        String date = getSimulatedDate();
+        for (int i = 0; i < patientCount; i++) {
+            Patient p = patients[i];
+            schedule.rebuild(p);
+            Compartment today = schedule.getCompartment(currentDay);
+            for (int m = 0; m < today.getMedCount(); m++) {
+                Medication med = today.getMedication(m);
+                boolean timePassed = med.getTime().compareTo(currentTime) <= 0;
+                if (timePassed && !hasLog(p.getId(), med.getName(), date, med.getTime())) {
+                    addLog(new DoseLog(p.getId(), med.getName(), date, med.getTime(), "MISSED"));
+                    sb.append("MISSED: ").append(p.getName()).append(" did not take ")
+                            .append(med.getName()).append(" (").append(med.getTime()).append(")\n");
+                    Caregiver c = findCaregiver(p.getCaregiverId());
+                    if (c != null) {
+                        sb.append(alerts.missedDoseAlert(c, p, med)).append("\n");
+                    }
+                }
+            }
+        }
+        if (sb.length() == 0) {
+            return "No missed doses.";
+        }
+        return sb.toString().trim();
+    }
+
     // ---------- patient features ----------
 
     /** Returns the text of the medicines due today. */
@@ -200,6 +265,7 @@ public class PillBoxController {
      * MedicationNotFoundException if null), throw OutOfStockException if stock is 0,
      * add a DoseLog with addLog(...), call deductStock(), and if isLowStock() send
      * alerts.lowStockAlert(...) to the linked caregiver. Return a short result message.
+     * Tip: use getSimulatedDate() as the date of the DoseLog.
      */
     public String confirmDose(Patient p, String medId)
             throws MedicationNotFoundException, OutOfStockException {
@@ -355,7 +421,25 @@ public class PillBoxController {
      * call reports.generateWeeklyReport(...) and reports.saveToFile(...).
      */
     public String getWeeklyReportText(Caregiver c, String patientId) throws InvalidInputException {
-        return "TODO (Member 4): weekly report.";
+        Patient p = findPatient(patientId);
+        if (p == null || !c.looksAfter(patientId)) {
+            throw new InvalidInputException("Patient not found or not linked to you.");
+        }
+
+        int taken = countStatus(patientId, "TAKEN");
+        int missed = countStatus(patientId, "MISSED");
+        int skipped = countStatus(patientId, "SKIPPED");
+
+        String aiTip = "";
+        try {
+            aiTip = ai.getWeeklyTip(patientId, taken, missed, skipped);
+        } catch (AIServiceException e) {
+            aiTip = "AI suggestion unavailable (" + e.getMessage() + "). Keep a consistent daily routine.";
+        }
+
+        String reportText = reports.generateWeeklyReport(p, logs, logCount, aiTip);
+        String filePath = reports.saveToFile(patientId, reportText);
+        return reportText + "\n\n[Saved to " + filePath + "]";
     }
 
     /**
@@ -363,7 +447,28 @@ public class PillBoxController {
      * TODO (Member 4): same pattern as getHabitTipsText, with a fallback message.
      */
     public String getAISummaryText(Caregiver c, String patientId) throws InvalidInputException {
-        return "TODO (Member 4): AI summary.";
+        Patient p = findPatient(patientId);
+        if (p == null || !c.looksAfter(patientId)) {
+            throw new InvalidInputException("Patient not found or not linked to you.");
+        }
+
+        int taken = countStatus(patientId, "TAKEN");
+        int missed = countStatus(patientId, "MISSED");
+        int skipped = countStatus(patientId, "SKIPPED");
+
+        String prompt = "Patient " + p.getName() + " had " + taken + " taken, " + missed
+                + " missed, and " + skipped + " skipped doses this week. "
+                + "Give a short 2-sentence summary for their caregiver with a practical reminder tip. "
+                + "Do not give medical dosage advice. Use plain text.";
+        try {
+            String reply = ai.ask(prompt);
+            ai.logReply(patientId, prompt, reply);
+            return "AI Weekly Summary (" + p.getName() + "):\n" + reply
+                    + "\n(General guidance only. Consult a doctor or pharmacist for medical advice.)";
+        } catch (AIServiceException e) {
+            return "AI summary unavailable (" + e.getMessage() + ").\n"
+                    + "Summary: " + p.getName() + " took " + taken + " doses and missed " + missed + " doses this week.";
+        }
     }
 
     // ---------- helper ----------
