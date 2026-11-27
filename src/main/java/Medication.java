@@ -8,7 +8,7 @@ public class Medication {
 
     public static final int LOW_STOCK_LIMIT = 5;
 
-    private String id;
+    private String id;        //medicine id
     private String patientId;
     private String name;
     private String dose;      // e.g. 500mg
@@ -16,6 +16,8 @@ public class Medication {
     private String days;      // DAILY or a list like MON,WED,FRI
     private int stock;        // pills left
     private String remarks;   // side-effect notes typed by the caregiver
+    
+    //other classes cannot directly modify these fields without using getters/setters(getStock)
 
     public Medication(String id, String patientId, String name, String dose,
                       String time, String days, int stock, String remarks) {
@@ -28,7 +30,10 @@ public class Medication {
         this.stock = stock;
         this.remarks = remarks;
     }
-
+/*private + constructor + getters/setters (called Encapsulation) 
+is how you protect your class's data from accidental bugs written by other teammates
+and it is almost always graded in Java OOP assignments. */
+    
     public String getId() { return id; }
     public String getPatientId() { return patientId; }
     public String getName() { return name; }
@@ -78,3 +83,13 @@ public class Medication {
         }
     }
 }
+
+/*Why -1? If remarks at the end is empty ("...|6|"), normal split() throws away 
+the empty spot at the end, leaving only 7 pieces. -1 forces Java to keep all 8 
+pieces even if the last one is blank.*/
+/*
+Integer.parseInt(...) converts "6" into 6
+try ... catch (NumberFormatException e): 
+If p[6] is not a valid number (corrupted file data), 
+it catches the error cleanly and returns null instead of crashing the program.
+*/

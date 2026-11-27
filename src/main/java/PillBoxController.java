@@ -10,6 +10,10 @@ import java.time.temporal.TemporalAdjusters;
  * the GUI call these methods and decide how to show the result.
  * Owner: Member 1 (Core and schedule). Methods marked TODO name the member who fills them in.
  */
+import java.io.File;
+import java.io.IOException;
+import java.time.LocalDate;
+import java.util.Scanner;
 public class PillBoxController {
 
     private Patient[] patients = new Patient[50];
@@ -382,7 +386,29 @@ public class PillBoxController {
     public String addMedicine(Caregiver c, String patientId, String medId, String name,
                               String dose, String time, String days, int stock,
                               String remarks) throws InvalidInputException {
-        return "TODO (Member 3): add medicine.";
+        Patient p = findPatient(patientId);
+        if (p == null || !c.looksAfter(patientId)) {
+            throw new InvalidInputException("Invalid patient.");
+        }
+        if (medId.isEmpty() || name.isEmpty() || dose.isEmpty()
+                || medId.contains("|") || name.contains("|") || dose.contains("|")) {
+            throw new InvalidInputException("Fields cannot be empty or contain '|'.");
+        }
+        if (!time.matches("([01][0-9]|2[0-3]):[0-5][0-9]")) {
+            throw new InvalidInputException("Time must be HH:mm.");
+        }
+        if (!days.equals("DAILY") && !days.matches("(MON|TUE|WED|THU|FRI|SAT|SUN)(,(MON|TUE|WED|THU|FRI|SAT|SUN))*")) {
+            throw new InvalidInputException("Days must be DAILY or like MON,WED.");
+        }
+        if (stock < 0) {
+            throw new InvalidInputException("Stock cannot be negative.");
+        }
+
+        Medication m = new Medication(medId, patientId, name, dose, time, days, stock, remarks.replace("|", " "));
+        if (!p.addMedication(m)) {
+            throw new InvalidInputException("Medicine list is full.");
+        }
+        return "Added " + name + " for " + p.getName() + ".";
     }
 
     /** Returns stock for every medicine of the caregiver's patients. */
@@ -414,7 +440,24 @@ public class PillBoxController {
      * matches c.getId().
      */
     public String getAlertsText(Caregiver c) {
-        return "TODO (Member 3): show alerts.";
+        File file = new File("logs/caregiver_alerts.txt");
+        if (!file.exists()) {
+            return "No alerts yet.";
+        }
+
+        String text = "";
+        try (Scanner sc = new Scanner(file)) {
+            while (sc.hasNextLine()) {
+                String[] p = sc.nextLine().split("\\|", -1);
+                if (p.length >= 3 && p[1].equals(c.getId())) {
+                    text += p[0] + "  " + p[2] + "\n";
+                }
+            }
+        } catch (IOException e) {
+            return "Could not read alerts.";
+        }
+
+        return text.isEmpty() ? "No alerts yet." : text.trim();
     }
 
     /** Returns the dose log of every patient this caregiver looks after. */
@@ -438,7 +481,25 @@ public class PillBoxController {
      * call reports.generateWeeklyReport(...) and reports.saveToFile(...).
      */
     public String getWeeklyReportText(Caregiver c, String patientId) throws InvalidInputException {
-        return "TODO (Member 4): weekly report.";
+        Patient p = findPatient(patientId);
+        if (p == null || !c.looksAfter(patientId)) {
+            throw new InvalidInputException("Patient not found or not linked to you.");
+        }
+
+        int taken = countStatus(patientId, "TAKEN");
+        int missed = countStatus(patientId, "MISSED");
+        int skipped = countStatus(patientId, "SKIPPED");
+
+        String aiTip = "";
+        try {
+            aiTip = ai.getWeeklyTip(patientId, taken, missed, skipped);
+        } catch (AIServiceException e) {
+            aiTip = "AI suggestion unavailable (" + e.getMessage() + "). Keep a consistent daily routine.";
+        }
+
+        String reportText = reports.generateWeeklyReport(p, logs, logCount, aiTip);
+        String filePath = reports.saveToFile(patientId, reportText);
+        return reportText + "\n\n[Saved to " + filePath + "]";
     }
 
     /**
@@ -446,7 +507,28 @@ public class PillBoxController {
      * TODO (Member 4): same pattern as getHabitTipsText, with a fallback message.
      */
     public String getAISummaryText(Caregiver c, String patientId) throws InvalidInputException {
-        return "TODO (Member 4): AI summary.";
+        Patient p = findPatient(patientId);
+        if (p == null || !c.looksAfter(patientId)) {
+            throw new InvalidInputException("Patient not found or not linked to you.");
+        }
+
+        int taken = countStatus(patientId, "TAKEN");
+        int missed = countStatus(patientId, "MISSED");
+        int skipped = countStatus(patientId, "SKIPPED");
+
+        String prompt = "Patient " + p.getName() + " had " + taken + " taken, " + missed
+                + " missed, and " + skipped + " skipped doses this week. "
+                + "Give a short 2-sentence summary for their caregiver with a practical reminder tip. "
+                + "Do not give medical dosage advice. Use plain text.";
+        try {
+            String reply = ai.ask(prompt);
+            ai.logReply(patientId, prompt, reply);
+            return "AI Weekly Summary (" + p.getName() + "):\n" + reply
+                    + "\n(General guidance only. Consult a doctor or pharmacist for medical advice.)";
+        } catch (AIServiceException e) {
+            return "AI summary unavailable (" + e.getMessage() + ").\n"
+                    + "Summary: " + p.getName() + " took " + taken + " doses and missed " + missed + " doses this week.";
+        }
     }
 
     // ---------- helper ----------
