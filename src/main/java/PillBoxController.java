@@ -221,7 +221,7 @@ public class PillBoxController {
             Compartment today = schedule.getCompartment(currentDay);
             for (int m = 0; m < today.getMedCount(); m++) {
                 Medication med = today.getMedication(m);
-                boolean timePassed = med.getTime().compareTo(currentTime) <= 0;
+                boolean timePassed = AlarmSchedule.isPastWindow(med.getTime(), AlarmSchedule.toMinutes(currentTime));
                 if (timePassed && !hasLog(p.getId(), med.getName(), date, med.getTime())) {
                     addLog(new DoseLog(p.getId(), med.getName(), date, med.getTime(), "MISSED"));
                     sb.append("MISSED: ").append(p.getName()).append(" did not take ")
@@ -272,15 +272,27 @@ public class PillBoxController {
      * Tip: use getSimulatedDate() as the date of the DoseLog.
      */
     public String confirmDose(Patient p, String medId)
-        throws MedicationNotFoundException, OutOfStockException {
+        throws MedicationNotFoundException, OutOfStockException, InvalidInputException {
             Medication med = p.findMedication(medId);
             if (med == null) {
                 throw new MedicationNotFoundException("No medicine with id " + medId + ".");
             }
+            if (!med.runsOn(currentDay)) {
+                throw new InvalidInputException(med.getName() + " is not scheduled on " + currentDay + ".");
+            }
+            String date = getSimulatedDate();
+            if (hasLog(p.getId(), med.getName(), date, med.getTime())) {
+                throw new InvalidInputException("The " + med.getName()
+                        + " dose at " + med.getTime() + " was already recorded today.");
+            }
+            if (!AlarmSchedule.isDueAt(med.getTime(), AlarmSchedule.toMinutes(currentTime))) {
+                throw new InvalidInputException("The dose time " + med.getTime()
+                        + " is not in the current confirmation window (now " + currentTime + ").");
+            }
             if (med.getStock() == 0) {
                 throw new OutOfStockException(med.getName() + " has no pills left.");
             }
-            addLog(new DoseLog(p.getId(), med.getName(), getSimulatedDate(), med.getTime(), "TAKEN"));
+            addLog(new DoseLog(p.getId(), med.getName(), date, med.getTime(), "TAKEN"));
             med.deductStock();
 
             String result = "Dose confirmed: " + med.getName() + ". Stock left: " + med.getStock() + ".";
@@ -399,6 +411,9 @@ public class PillBoxController {
         }
         if (!days.equals("DAILY") && !days.matches("(MON|TUE|WED|THU|FRI|SAT|SUN)(,(MON|TUE|WED|THU|FRI|SAT|SUN))*")) {
             throw new InvalidInputException("Days must be DAILY or like MON,WED.");
+        }
+        if (p.findMedication(medId) != null) {
+            throw new InvalidInputException("Medicine id " + medId + " is already used for this patient.");
         }
         if (stock < 0) {
             throw new InvalidInputException("Stock cannot be negative.");
