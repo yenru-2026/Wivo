@@ -21,12 +21,17 @@ public class AlertManager {
         String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
         String line = time + "|" + c.getId() + "|" + message.replace("|", " ");
         new File("logs").mkdirs();
+        boolean saved = true;
         try (FileWriter fw = new FileWriter(ALERT_FILE, true)) {
             fw.write(line + System.lineSeparator());
         } catch (IOException e) {
-            // TODO (Member 3): throw a custom exception here instead of ignoring the error.
+            // The alert cannot be stored; the problem is reported to the caller
+            // instead of being silently hidden (Batch 2 fix).
+            saved = false;
         }
-        return "[SIMULATED ALERT to " + c.getName() + " " + c.getPhone() + "] " + message;
+        String suffix = saved ? "" : "  [WARNING: could not save this alert to "
+                + ALERT_FILE + "]";
+        return "[SIMULATED ALERT to " + c.getName() + " " + c.getPhone() + "] " + message + suffix;
     }
 
     /** Alert for a dose the patient did not take. Returns the alert text. */

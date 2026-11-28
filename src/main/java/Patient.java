@@ -83,8 +83,9 @@ public class Patient extends User {
             System.out.println("4. Get habit tips (AI)");
             System.out.println("5. Press emergency button");
             System.out.println("6. Change alarm mode");
+            System.out.println("7. Skip dose (deliberately not taken)");
             System.out.println("0. Logout");
-            choice = InputHelper.readInt("Choose: ", 0, 6);
+            choice = InputHelper.readInt("Choose: ", 0, 7);
             try {
                 switch (choice) {
                     case 1:
@@ -93,6 +94,10 @@ public class Patient extends User {
                     case 2:
                         String medId = InputHelper.readNonEmpty("Medicine id: ");
                         System.out.println(controller.confirmDose(this, medId));
+                        break;
+                    case 7:
+                        String skipId = InputHelper.readNonEmpty("Medicine id to skip: ");
+                        System.out.println(controller.skipDose(this, skipId));
                         break;
                     case 3:
                         System.out.println(controller.getHistoryText(this));
