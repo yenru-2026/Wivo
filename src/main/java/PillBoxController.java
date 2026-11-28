@@ -12,8 +12,8 @@ import java.time.temporal.TemporalAdjusters;
  */
 import java.io.File;
 import java.io.IOException;
-import java.time.LocalDate;
 import java.util.Scanner;
+
 public class PillBoxController {
 
     private Patient[] patients = new Patient[50];
@@ -224,6 +224,8 @@ public class PillBoxController {
                 boolean timePassed = AlarmSchedule.isPastWindow(med.getTime(), AlarmSchedule.toMinutes(currentTime));
                 if (timePassed && !hasLog(p.getId(), med.getName(), date, med.getTime())) {
                     addLog(new DoseLog(p.getId(), med.getName(), date, med.getTime(), "MISSED"));
+                    // Persist immediately so the missed record survives an abnormal exit.
+                    files.saveAll(this);
                     sb.append("MISSED: ").append(p.getName()).append(" did not take ")
                             .append(med.getName()).append(" (").append(med.getTime()).append(")\n");
                     Caregiver c = findCaregiver(p.getCaregiverId());
@@ -265,11 +267,9 @@ public class PillBoxController {
 
     /**
      * Records a dose as TAKEN, reduces stock and checks low stock.
-     * TODO (Member 3): find the medicine with p.findMedication(medId) (throw
-     * MedicationNotFoundException if null), throw OutOfStockException if stock is 0,
-     * add a DoseLog with addLog(...), call deductStock(), and if isLowStock() send
-     * alerts.lowStockAlert(...) to the linked caregiver. Return a short result message.
-     * Tip: use getSimulatedDate() as the date of the DoseLog.
+     * Throws MedicationNotFoundException if the id is unknown, OutOfStockException
+     * if the medicine is empty, and InvalidInputException if the dose is not
+     * scheduled today, was already recorded, or is outside the confirmation window.
      */
     public String confirmDose(Patient p, String medId)
         throws MedicationNotFoundException, OutOfStockException, InvalidInputException {
@@ -295,6 +295,11 @@ public class PillBoxController {
             addLog(new DoseLog(p.getId(), med.getName(), date, med.getTime(), "TAKEN"));
             med.deductStock();
 
+            // Persist immediately (log + reduced stock together): if the program
+            // is closed or crashes without exiting via the start menu, the dose
+            // record must still be on disk. Failures are reported by FileManager.
+            files.saveAll(this);
+
             String result = "Dose confirmed: " + med.getName() + ". Stock left: " + med.getStock() + ".";
             if (med.isLowStock()) {
                 Caregiver c = findCaregiver(p.getCaregiverId());
@@ -303,6 +308,39 @@ public class PillBoxController {
                 }
             }
             return result;
+        }
+
+    /**
+     * Records a dose as SKIPPED: the patient deliberately chose not to take it
+     * (for example following a doctor's instruction). Unlike a TAKEN dose, no
+     * pill is removed from stock. Uses the same guards as confirmDose(), so a
+     * skipped dose is only recorded inside the same confirmation window and
+     * counts in the weekly report's "Skipped" total.
+     */
+    public String skipDose(Patient p, String medId)
+        throws MedicationNotFoundException, InvalidInputException {
+            Medication med = p.findMedication(medId);
+            if (med == null) {
+                throw new MedicationNotFoundException("No medicine with id " + medId + ".");
+            }
+            if (!med.runsOn(currentDay)) {
+                throw new InvalidInputException(med.getName() + " is not scheduled on " + currentDay + ".");
+            }
+            String date = getSimulatedDate();
+            if (hasLog(p.getId(), med.getName(), date, med.getTime())) {
+                throw new InvalidInputException("The " + med.getName()
+                        + " dose at " + med.getTime() + " was already recorded today.");
+            }
+            if (!AlarmSchedule.isDueAt(med.getTime(), AlarmSchedule.toMinutes(currentTime))) {
+                throw new InvalidInputException("The dose time " + med.getTime()
+                        + " is not in the current confirmation window (now " + currentTime + ").");
+            }
+            addLog(new DoseLog(p.getId(), med.getName(), date, med.getTime(), "SKIPPED"));
+
+            // Persist immediately: the skip record must survive an abnormal exit.
+            files.saveAll(this);
+
+            return "Dose skipped: " + med.getName() + " (not taken on purpose, no pill removed).";
         }
 
     /** Returns this patient's dose history as text. */
@@ -354,9 +392,8 @@ public class PillBoxController {
 
     /**
      * Creates a patient, links it to this caregiver (and the caregiver to the patient).
-     * TODO (Member 2): validate id, name and password (not empty, no '|', id not already
-     * used, alarmMode LOUD/VIBRATE/BOTH) and throw InvalidInputException if wrong.
-     * Return a short result message.
+     * Throws InvalidInputException if the id, name, password or alarm mode is invalid,
+     * the id is already used, or a limit is reached.
      */
     public String registerPatient(Caregiver c, String id, String name, String password,
                                   String alarmMode) throws InvalidInputException {
@@ -385,15 +422,17 @@ public class PillBoxController {
         }
         c.addPatientId(id);
         p.setCaregiverId(c.getId());
+        // Persist immediately: the registration must survive an abnormal exit.
+        files.saveAll(this);
         return "Patient " + name + " (" + id + ") registered and linked to you.";
     }
-    
+
 
     /**
      * Adds a medicine for one of the caregiver's patients.
-     * TODO (Member 3): check the caregiver looks after the patient, validate time (HH:mm),
-     * days (DAILY or MON,WED,...) and stock, then call patient.addMedication(...).
-     * Throw InvalidInputException if anything is wrong. Return a short result message.
+     * Throws InvalidInputException if the patient is not linked, any field is
+     * empty or contains '|', the time or days format is wrong, the medicine id
+     * is already used for this patient, the stock is negative, or the list is full.
      */
     public String addMedicine(Caregiver c, String patientId, String medId, String name,
                               String dose, String time, String days, int stock,
@@ -415,6 +454,9 @@ public class PillBoxController {
         if (p.findMedication(medId) != null) {
             throw new InvalidInputException("Medicine id " + medId + " is already used for this patient.");
         }
+        if (findMedicationGlobal(medId, patientId) != null) {
+            throw new InvalidInputException("Medicine id " + medId + " is already used by another patient. Use a different id.");
+        }
         if (stock < 0) {
             throw new InvalidInputException("Stock cannot be negative.");
         }
@@ -423,6 +465,8 @@ public class PillBoxController {
         if (!p.addMedication(m)) {
             throw new InvalidInputException("Medicine list is full.");
         }
+        // Persist immediately: the new medicine must survive an abnormal exit.
+        files.saveAll(this);
         return "Added " + name + " for " + p.getName() + ".";
     }
 
@@ -451,8 +495,6 @@ public class PillBoxController {
 
     /**
      * Returns the alerts saved for this caregiver.
-     * TODO (Member 3): read logs/caregiver_alerts.txt and keep the lines whose caregiverId
-     * matches c.getId().
      */
     public String getAlertsText(Caregiver c) {
         File file = new File("logs/caregiver_alerts.txt");
@@ -491,9 +533,7 @@ public class PillBoxController {
 
     /**
      * Returns the weekly report text for one of this caregiver's patients.
-     * TODO (Member 4): find the patient (throw InvalidInputException if not found or not
-     * linked), get an AI suggestion (catch AIServiceException, see getHabitTipsText),
-     * call reports.generateWeeklyReport(...) and reports.saveToFile(...).
+     * Only dose logs from the current simulated week are counted.
      */
     public String getWeeklyReportText(Caregiver c, String patientId) throws InvalidInputException {
         Patient p = findPatient(patientId);
@@ -511,15 +551,19 @@ public class PillBoxController {
         } catch (AIServiceException e) {
             aiTip = "AI suggestion unavailable (" + e.getMessage() + "). Keep a consistent daily routine.";
         }
-
-        String reportText = reports.generateWeeklyReport(p, logs, logCount, aiTip);
+        
+        String[] range = getWeekRange();
+        String reportText = reports.generateWeeklyReport(p, logs, logCount, aiTip, range[0], range[1]);
         String filePath = reports.saveToFile(patientId, reportText);
+        if (filePath == null) {
+            return reportText + "\n\n[WARNING: could not save the report file - it was NOT written to disk.]";
+        }
         return reportText + "\n\n[Saved to " + filePath + "]";
     }
 
     /**
      * Returns an AI summary of one patient's week.
-     * TODO (Member 4): same pattern as getHabitTipsText, with a fallback message.
+     * Only dose logs from the current simulated week are counted.
      */
     public String getAISummaryText(Caregiver c, String patientId) throws InvalidInputException {
         Patient p = findPatient(patientId);
@@ -548,11 +592,49 @@ public class PillBoxController {
 
     // ---------- helper ----------
 
-    /** Counts a patient's DoseLog records with the given status. */
+    /**
+     * Returns the Monday and Sunday dates ("yyyy-MM-dd") of the current simulated
+     * week as a two-element array, so weekly counting can compare DoseLog dates
+     * with plain string comparison (lexicographic = chronological for this format).
+     */
+    private String[] getWeekRange() {
+        String monday = LocalDate.parse(getSimulatedDate())
+                .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString();
+        String sunday = LocalDate.parse(getSimulatedDate())
+                .with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)).toString();
+        String[] range = new String[2];
+        range[0] = monday;
+        range[1] = sunday;
+        return range;
+    }
+
+    /**
+     * Finds a medicine with the given id under ANY patient (not just the given one).
+     * Returns null if no other patient has this medicine id. Used by addMedicine()
+     * to keep medicine ids globally unique, so a medId in dose logs and the GUI
+     * always identifies exactly one (patient, medicine) pair.
+     */
+    private Medication findMedicationGlobal(String medId, String excludePatientId) {
+        for (int i = 0; i < patientCount; i++) {
+            Patient p = patients[i];
+            if (p.getId().equals(excludePatientId)) continue;
+            for (int m = 0; m < p.getMedCount(); m++) {
+                if (p.getMedication(m).getId().equals(medId)) {
+                    return p.getMedication(m);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Counts a patient's DoseLog records with the given status, for the current simulated week only. */
     private int countStatus(String patientId, String status) {
+        String[] range = getWeekRange();
         int count = 0;
         for (int i = 0; i < logCount; i++) {
-            if (logs[i].getPatientId().equals(patientId) && logs[i].getStatus().equals(status)) {
+            String d = logs[i].getDate();
+            if (d.compareTo(range[0]) >= 0 && d.compareTo(range[1]) <= 0
+                    && logs[i].getPatientId().equals(patientId) && logs[i].getStatus().equals(status)) {
                 count++;
             }
         }

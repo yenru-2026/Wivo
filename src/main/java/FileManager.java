@@ -8,7 +8,9 @@ import java.util.Scanner;
  * Owner: Member 3 (Data, files and alerts).
  *
  * File formats (one record per line, fields separated by '|'):
- *   data/users.txt       id|name|password|role|alarmMode      (alarmMode is - for caregivers)
+ *   data/users.txt       id|name|password|role|alarmMode      (5th field is the
+ *                       alarm mode for patients; the phone number for caregivers,
+ *                       or "-" if unknown - old files stay readable)
  *   data/caregivers.txt  caregiverId|patientId|phone
  *   data/medicines.txt   medicineId|patientId|name|dose|time|days|stock|remarks
  *   data/dose_log.txt    patientId|medicine|date|time|status
@@ -28,7 +30,7 @@ public class FileManager {
      */
     public void loadAll(PillBoxController controller) {
         // TODO
-// 1. Load Users
+        // 1. Load Users
         File f1 = new File(USERS_FILE);
         if (f1.exists()) {
             try (Scanner sc = new Scanner(f1)) {
@@ -38,7 +40,9 @@ public class FileManager {
                     if (p[3].equals("PATIENT")) {
                         controller.addPatient(new Patient(p[0], p[1], p[2], p[4]));
                     } else if (p[3].equals("CAREGIVER")) {
-                        controller.addCaregiver(new Caregiver(p[0], p[1], p[2], ""));
+                        // "-" means the phone was saved by an old version of the program
+                        String phone = "-".equals(p[4]) ? "" : p[4];
+                        controller.addCaregiver(new Caregiver(p[0], p[1], p[2], phone));
                     }
                 }
             } catch (IOException e) {
@@ -55,7 +59,9 @@ public class FileManager {
                     if (p.length < 3) continue;
                     Caregiver c = controller.findCaregiver(p[0]);
                     if (c != null) {
-                        c.setPhone(p[2]);
+                        if (c.getPhone().isEmpty()) {
+                            c.setPhone(p[2]);
+                        }
                         c.addPatientId(p[1]);
                     }
                     Patient pat = controller.findPatient(p[1]);
@@ -105,51 +111,84 @@ public class FileManager {
     /**
      * TODO (Member 3): write all users, caregiver links, medicines and dose logs
      * back to the four files in the formats above.
+     *
+     * Writes each file completely in one go: the new content is built first and
+     * written to a temporary file, then the temporary file replaces the old one.
+     * The old file is never emptied before the new content is safely on disk,
+     * so a crash or power loss in the middle of saving cannot wipe the data.
      */
     public void saveAll(PillBoxController controller) {
-        // TODO
-new File("data").mkdirs();
+        new File("data").mkdirs();
 
-        // Clear all 4 files first so we don't duplicate old data
-        clearFile(USERS_FILE);
-        clearFile(CAREGIVERS_FILE);
-        clearFile(MEDICINES_FILE);
-        clearFile(DOSE_LOG_FILE);
+        StringBuilder users = new StringBuilder();
+        StringBuilder links = new StringBuilder();
+        StringBuilder medicines = new StringBuilder();
+        StringBuilder doseLogs = new StringBuilder();
 
-// Save Patients & their Medications
+        // Save Patients & their Medications
         for (int i = 0; i < controller.getPatientCount(); i++) {
             Patient p = controller.getPatient(i);
-            appendLine(USERS_FILE, p.getId() + "|" + p.getName() + "|" + p.getPassword() + "|PATIENT|" + p.getAlarmMode());
+            users.append(p.getId()).append("|").append(p.getName()).append("|")
+                    .append(p.getPassword()).append("|PATIENT|").append(p.getAlarmMode())
+                    .append(System.lineSeparator());
 
             for (int j = 0; j < p.getMedCount(); j++) {
-                appendLine(MEDICINES_FILE, p.getMedication(j).toLine());
+                medicines.append(p.getMedication(j).toLine()).append(System.lineSeparator());
             }
         }
 
         // Save Caregivers & their Patient links
         for (int i = 0; i < controller.getCaregiverCount(); i++) {
             Caregiver c = controller.getCaregiver(i);
-            appendLine(USERS_FILE, c.getId() + "|" + c.getName() + "|" + c.getPassword() + "|CAREGIVER|-");
+            users.append(c.getId()).append("|").append(c.getName()).append("|")
+                    .append(c.getPassword()).append("|CAREGIVER|").append(c.getPhone())
+                    .append(System.lineSeparator());
 
             for (int j = 0; j < c.getPatientCount(); j++) {
-                appendLine(CAREGIVERS_FILE, c.getId() + "|" + c.getPatientId(j) + "|" + c.getPhone());
+                links.append(c.getId()).append("|").append(c.getPatientId(j)).append("|")
+                        .append(c.getPhone()).append(System.lineSeparator());
             }
         }
 
         // Save Dose Logs
         for (int i = 0; i < controller.getLogCount(); i++) {
-            appendLine(DOSE_LOG_FILE, controller.getLog(i).toLine());
+            doseLogs.append(controller.getLog(i).toLine()).append(System.lineSeparator());
         }
+
+        replaceFile(USERS_FILE, users.toString());
+        replaceFile(CAREGIVERS_FILE, links.toString());
+        replaceFile(MEDICINES_FILE, medicines.toString());
+        replaceFile(DOSE_LOG_FILE, doseLogs.toString());
     }
 
-    private void clearFile(String path) {
-        try (FileWriter fw = new FileWriter(path, false)) {
-            // Opening with false clears the file
+    /**
+     * Safely replaces one data file. The new content is first written to
+     * "<path>.tmp"; only after that succeeds is the old file replaced by it.
+     * If anything fails, the old file is left untouched and the problem is
+     * reported (never silently ignored).
+     */
+    private void replaceFile(String path, String content) {
+        File tmp = new File(path + ".tmp");
+        File target = new File(path);
+        try (FileWriter fw = new FileWriter(tmp)) {
+            fw.write(content);
         } catch (IOException e) {
-            System.out.println("Could not reset " + path + ".");
+            System.out.println("Could not write " + tmp.getName() + ". " + path + " was NOT updated.");
+            return;
+        }
+        if (target.exists()) {
+            if (!target.delete()) {
+                System.out.println("Could not replace " + path + " (old file locked?). Data NOT updated.");
+                tmp.delete();
+                return;
+            }
+        }
+        if (!tmp.renameTo(target)) {
+            System.out.println("Could not finish saving " + path + ". Data NOT updated.");
         }
     }
 
+    /** Appends one line to a file (used by classes outside FileManager too). */
     public void appendLine(String path, String line) {
         File f = new File(path);
         if (f.getParentFile() != null) {

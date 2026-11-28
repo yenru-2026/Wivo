@@ -12,12 +12,12 @@ public class ReportGenerator {
      * Builds the weekly report for one patient.
      * aiText may be an AI suggestion, or null/empty if the AI was unavailable.
      */
-    public String generateWeeklyReport(Patient p, DoseLog[] logs, int logCount, String aiText) {
+    public String generateWeeklyReport(Patient p, DoseLog[] logs, int logCount, String aiText, String weekStart, String weekEnd) {
         int taken = 0;
         int missed = 0;
         int skipped = 0;
         for (int i = 0; i < logCount; i++) {
-            if (logs[i].getPatientId().equals(p.getId())) {
+            if (logs[i].getPatientId().equals(p.getId()) && logs[i].getDate().compareTo(weekStart) >= 0 && logs[i].getDate().compareTo(weekEnd) <= 0) {
                 if (logs[i].getStatus().equals("TAKEN")) taken++;
                 else if (logs[i].getStatus().equals("MISSED")) missed++;
                 else if (logs[i].getStatus().equals("SKIPPED")) skipped++;
@@ -46,7 +46,8 @@ public class ReportGenerator {
         return sb.toString();
     }
 
-    /** Saves the report text to reports/report_<patientId>.txt and returns the file path. */
+    /** Saves the report text to reports/report_<patientId>.txt and returns the file path,
+     *  or null if the file could not be written (the caller must not claim it was saved). */
     public String saveToFile(String patientId, String text) {
         new File("reports").mkdirs();
         String path = "reports/report_" + patientId + ".txt";
@@ -54,6 +55,7 @@ public class ReportGenerator {
             fw.write(text);
         } catch (IOException e) {
             System.out.println("Could not save the report file.");
+            return null;
         }
         return path;
     }
