@@ -1,0 +1,153 @@
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import javax.swing.BorderFactory;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+
+/**
+ * Main application window for the Smart Pill Box GUI (GUI phase, Member 1).
+ *
+ * Owns ONE PillBoxController (the same backend the console uses - untouched)
+ * and switches screens with a CardLayout. Members 2, 3 and 4 will add their
+ * panels as additional cards by calling addScreen(...). Pure navigation and
+ * presentation: every action goes through existing controller methods.
+ */
+public class GuiMain {
+
+    public static final String WELCOME = "WELCOME";
+    public static final String LOGIN = "LOGIN";
+    public static final String REGISTER = "REGISTER";
+    public static final String CLOCK = "CLOCK";
+    public static final String PATIENT = "PATIENT";
+    public static final String CAREGIVER = "CAREGIVER";
+    public static final String REPORTS = "REPORTS";
+
+    /** The three role screens, created once and shared (login fills them in). */
+    private final GuiPatientPanel patientPanel = new GuiPatientPanel(this);
+    private final GuiCaregiverPanel caregiverPanel = new GuiCaregiverPanel(this);
+    private final GuiReportsPanel reportsPanel = new GuiReportsPanel(this);
+
+    private final PillBoxController controller = new PillBoxController();
+    private final CardLayout cards = new CardLayout();
+    private final JPanel screenHolder = new JPanel(cards);
+    private final JFrame frame = new JFrame("Smart Pill Box Simulator");
+
+    /** Status strip at the bottom: shows the simulated day/time everywhere. */
+    private final JLabel clockLabel = new JLabel("MON 08:00", SwingConstants.CENTER);
+
+    public GuiMain() {
+        controller.initialize();          // loads data files / demo accounts
+        buildFrame();
+    }
+
+    private void buildFrame() {
+        frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        frame.setPreferredSize(new Dimension(560, 640));
+        frame.setMinimumSize(new Dimension(520, 560));
+        frame.getContentPane().setBackground(GuiTheme.BACKGROUND);
+
+        // ---- top banner ----
+        JPanel banner = new JPanel(new BorderLayout());
+        banner.setBackground(GuiTheme.PRIMARY);
+        banner.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        JLabel appTitle = new JLabel("Smart Pill Box Simulator");
+        appTitle.setFont(GuiTheme.HEADER_FONT);
+        appTitle.setForeground(Color.WHITE);
+        banner.add(appTitle, BorderLayout.WEST);
+
+        // ---- bottom clock strip ----
+        JPanel statusBar = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 6));
+        statusBar.setBackground(GuiTheme.PRIMARY_LIGHT);
+        clockLabel.setFont(GuiTheme.BODY_FONT);
+        clockLabel.setForeground(GuiTheme.PRIMARY_DARK);
+        statusBar.add(new JLabel("Simulated time:") {{ setFont(GuiTheme.SMALL_FONT); setForeground(GuiTheme.TEXT_MUTED); }});
+        statusBar.add(clockLabel);
+
+        // ---- the M1 screens as cards ----
+        screenHolder.setBackground(GuiTheme.BACKGROUND);
+        screenHolder.setBorder(BorderFactory.createEmptyBorder(14, 14, 8, 14));
+        screenHolder.add(new GuiWelcomePanel(this), WELCOME);
+        screenHolder.add(new GuiLoginPanel(this), LOGIN);
+        screenHolder.add(new GuiRegisterPanel(this), REGISTER);
+        screenHolder.add(new GuiClockPanel(this), CLOCK);
+
+        // ---- role screens (M2 patient, M3 caregiver, M4 reports) ----
+        screenHolder.add(patientPanel, PATIENT);
+        screenHolder.add(caregiverPanel, CAREGIVER);
+        screenHolder.add(reportsPanel, REPORTS);
+
+        frame.add(banner, BorderLayout.NORTH);
+        frame.add(screenHolder, BorderLayout.CENTER);
+        frame.add(statusBar, BorderLayout.SOUTH);
+
+        // Save data on window close - same guarantee the console exit gives.
+        frame.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                controller.saveAll();
+                System.exit(0);
+            }
+        });
+
+        frame.pack();
+        frame.setLocationRelativeTo(null);   // centre on screen
+    }
+
+    // ---------- navigation API used by all screens ----------
+
+    /** Shows the card registered under the given name. */
+    public void showScreen(String name) {
+        cards.show(screenHolder, name);
+        refreshClock();
+    }
+
+    /** Members 2-4 call this to plug their panels into the same window. */
+    public void addScreen(JPanel panel, String name) {
+        screenHolder.add(panel, name);
+    }
+
+    /** The single shared controller instance (read-only access for screens). */
+    public PillBoxController getController() {
+        return controller;
+    }
+
+    /** Re-reads the simulated day and time from the controller and repaints the strip. */
+    public void refreshClock() {
+        clockLabel.setText(controller.getCurrentDay() + "  " + controller.getCurrentTime()
+                + "  (" + controller.getSimulatedDate() + ")");
+    }
+
+    /**
+     * Opens the correct dashboard for a logged-in user (polymorphic dispatch:
+     * Patient -> patient dashboard, Caregiver -> caregiver dashboard).
+     * Called by the login screen after a successful controller.login().
+     */
+    public void openDashboardFor(User user) {
+        if (user instanceof Patient) {
+            patientPanel.openFor((Patient) user);
+            showScreen(PATIENT);
+        } else if (user instanceof Caregiver) {
+            caregiverPanel.openFor((Caregiver) user);
+            showScreen(CAREGIVER);
+        }
+    }
+
+    /** Entry point for the GUI version. Console Main.java stays untouched. */
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            GuiTheme.install();
+            new GuiMain().frame.setVisible(true);
+        });
+    }
+
+    /** Makes the frame visible (used after construction). */
+    void show() {
+        frame.setVisible(true);
+    }
+}
