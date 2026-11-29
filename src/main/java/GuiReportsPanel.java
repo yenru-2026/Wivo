@@ -98,12 +98,24 @@ public class GuiReportsPanel extends JPanel {
         row.add(reportButton);
         row.add(Box.createHorizontalStrut(12));
         row.add(aiButton);
-        JButton back = GuiTheme.secondaryButton("Back to caregiver menu");
-        back.addActionListener(e -> app.showScreen(GuiMain.CAREGIVER));
+        JButton back = GuiTheme.secondaryButton("Back");
+        back.addActionListener(e -> goBack());
         row.add(back);
         add(row);
 
         add(Box.createVerticalGlue());
+    }
+
+    /**
+     * Returns to the caregiver dashboard if one is logged in; otherwise to
+     * the welcome menu (covers direct entry without a login session).
+     */
+    private void goBack() {
+        if (caregiver != null) {
+            app.showScreen(GuiMain.CAREGIVER);
+        } else {
+            app.showScreen(GuiMain.WELCOME);
+        }
     }
 
     /** Called by the caregiver screen when it opens the reports view. */

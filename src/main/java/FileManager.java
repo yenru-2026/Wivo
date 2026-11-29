@@ -21,6 +21,8 @@ public class FileManager {
     public static final String CAREGIVERS_FILE = "data/caregivers.txt";
     public static final String MEDICINES_FILE = "data/medicines.txt";
     public static final String DOSE_LOG_FILE = "data/dose_log.txt";
+    /** One line: day|time (e.g. MON|08:15). Written when the simulated clock changes. */
+    public static final String SETTINGS_FILE = "data/settings.txt";
 
     /**
      * TODO (Member 3): read the four data files and fill the controller's arrays
@@ -106,6 +108,41 @@ public class FileManager {
                 System.out.println("Error loading dose logs.");
             }
         }
+    }
+
+    /**
+     * Loads the simulated day and time saved by saveSimulatedTime.
+     * Returns {day, time} or null if no settings file exists yet (first run
+     * or the clock was never changed) - the caller then keeps its default.
+     */
+    public String[] loadSimulatedTime() {
+        File f = new File(SETTINGS_FILE);
+        if (!f.exists()) {
+            return null;
+        }
+        try (Scanner sc = new Scanner(f)) {
+            if (sc.hasNextLine()) {
+                String[] p = sc.nextLine().split("\\|", -1);
+                if (p.length >= 2 && !p[0].trim().isEmpty() && !p[1].trim().isEmpty()) {
+                    String[] result = new String[2];
+                    result[0] = p[0].trim();
+                    result[1] = p[1].trim();
+                    return result;
+                }
+            }
+        } catch (IOException e) {
+            System.out.println("Error loading settings.");
+        }
+        return null;
+    }
+
+    /**
+     * Saves the simulated day and time (one line "day|time"). Called whenever
+     * the clock changes and at exit, so the GUI reopens with the last clock.
+     */
+    public void saveSimulatedTime(String day, String time) {
+        new File("data").mkdirs();
+        replaceFile(SETTINGS_FILE, day + "|" + time + System.lineSeparator());
     }
 
     /**

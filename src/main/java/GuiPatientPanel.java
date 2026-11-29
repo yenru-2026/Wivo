@@ -71,27 +71,27 @@ public class GuiPatientPanel extends JPanel {
 
         add(Box.createVerticalStrut(12));
 
-        // ---- action buttons (two rows) ----
-        JPanel row1 = buttonRow();
-        row1.add(action("View today's schedule", e -> showSchedule()));
-        row1.add(action("Check dose history", e -> showHistory()));
-        row1.add(action("Habit tips (AI)", e -> askHabitTips()));
-        add(row1);
-
-        JPanel row2 = buttonRow();
-        row2.add(action("Confirm dose taken", e -> confirmDose()));
-        row2.add(action("Skip dose", e -> skipDose()));
-        row2.add(action("Emergency", e -> emergency()));
-        row2.add(action("Alarm mode", e -> changeAlarmMode()));
-        add(row2);
+        // ---- action buttons (wrap via GridLayout so narrow windows re-flow) ----
+        JPanel rows = new JPanel(new java.awt.GridLayout(0, 2, 10, 10));
+        rows.setOpaque(false);
+        rows.add(action("View today's schedule", e -> showSchedule()));
+        rows.add(action("Check dose history", e -> showHistory()));
+        rows.add(action("Confirm dose taken", e -> confirmDose()));
+        rows.add(action("Skip dose", e -> skipDose()));
+        rows.add(action("Habit tips (AI)", e -> askHabitTips()));
+        rows.add(action("Emergency", e -> emergency()));
+        rows.add(action("Alarm mode", e -> changeAlarmMode()));
+        rows.setMaximumSize(new java.awt.Dimension(480, Integer.MAX_VALUE));
+        add(rows);
 
         add(Box.createVerticalStrut(10));
 
-        JPanel row3 = buttonRow();
+        JPanel navRow = new JPanel();
+        navRow.setOpaque(false);
         JButton logout = GuiTheme.secondaryButton("Logout");
         logout.addActionListener(e -> app.showScreen(GuiMain.WELCOME));
-        row3.add(logout);
-        add(row3);
+        navRow.add(logout);
+        add(navRow);
 
         add(Box.createVerticalGlue());
     }

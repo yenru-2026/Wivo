@@ -65,26 +65,35 @@ public class GuiCaregiverPanel extends JPanel {
 
         add(Box.createVerticalStrut(12));
 
-        // ---- action rows ----
-        JPanel row1 = buttonRow();
-        row1.add(action("Register patient", e -> registerPatientDialog()));
-        row1.add(action("Add medicine", e -> addMedicineDialog()));
-        add(row1);
+        // ---- action rows (wrap via GridLayout so narrow windows re-flow) ----
+        JPanel rows = new JPanel(new java.awt.GridLayout(0, 2, 10, 10));
+        rows.setOpaque(false);
+        rows.add(action("Register patient", e -> registerPatientDialog()));
+        rows.add(action("Add medicine", e -> addMedicineDialog()));
+        rows.add(action("Medicine stock", e -> show(app.getController().getStockText(caregiver))));
+        rows.add(action("Alerts", e -> show(app.getController().getAlertsText(caregiver))));
+        rows.add(action("Dose log", e -> show(app.getController().getDoseLogText(caregiver))));
+        rows.add(action("Weekly report & AI", e -> openReports()));
+        rows.setMaximumSize(new java.awt.Dimension(480, Integer.MAX_VALUE));
+        add(rows);
 
-        JPanel row2 = buttonRow();
-        row2.add(action("Medicine stock", e -> show(app.getController().getStockText(caregiver))));
-        row2.add(action("Alerts", e -> show(app.getController().getAlertsText(caregiver))));
-        row2.add(action("Dose log", e -> show(app.getController().getDoseLogText(caregiver))));
-        add(row2);
+        add(Box.createVerticalStrut(10));
 
-        JPanel row3 = buttonRow();
-        row3.add(action("Weekly report & AI", e -> app.showScreen(GuiMain.REPORTS)));
+        JPanel navRow = new JPanel();
+        navRow.setOpaque(false);
         JButton logout = GuiTheme.secondaryButton("Logout");
         logout.addActionListener(e -> app.showScreen(GuiMain.WELCOME));
-        row3.add(logout);
-        add(row3);
+        navRow.add(logout);
+        add(navRow);
 
         add(Box.createVerticalGlue());
+    }
+
+    /** Opens the reports screen for the logged-in caregiver. */
+    private void openReports() {
+        if (caregiver != null) {
+            app.openReportsFor(caregiver);
+        }
     }
 
     private JPanel buttonRow() {

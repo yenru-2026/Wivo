@@ -78,9 +78,26 @@ public class PillBoxController {
 
     // ---------- start and stop ----------
 
-    /** Loads data from the .txt files. If there is no data yet, creates demo accounts. */
+    /** Loads data from the .txt files. If there is no data yet, creates demo accounts.
+     *  Also restores the simulated day/time saved from the last run (if any). */
     public void initialize() {
         files.loadAll(this);
+        String[] savedTime = files.loadSimulatedTime();
+        if (savedTime != null) {
+            // Trust only valid saved values; otherwise keep the MON 08:00 default.
+            boolean validDay = false;
+            for (int i = 0; i < AlarmSchedule.DAYS.length; i++) {
+                if (AlarmSchedule.DAYS[i].equals(savedTime[0])) {
+                    validDay = true;
+                }
+            }
+            boolean validTime = savedTime[1] != null
+                    && savedTime[1].matches("([01][0-9]|2[0-3]):[0-5][0-9]");
+            if (validDay && validTime) {
+                currentDay = savedTime[0];
+                currentTime = savedTime[1];
+            }
+        }
         if (patientCount == 0 && caregiverCount == 0) {
             loadDemoData();
         }
@@ -89,6 +106,7 @@ public class PillBoxController {
     /** Saves all data to the .txt files (call this when the program exits). */
     public void saveAll() {
         files.saveAll(this);
+        files.saveSimulatedTime(currentDay, currentTime);
     }
 
     /** Temporary accounts so the team can test before file loading works. */
@@ -139,6 +157,8 @@ public class PillBoxController {
         }
         currentDay = day;
         currentTime = time;
+        // Persist the clock so the GUI reopens with the same simulated time.
+        files.saveSimulatedTime(day, time);
     }
 
     /**

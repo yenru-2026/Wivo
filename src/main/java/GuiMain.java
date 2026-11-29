@@ -7,6 +7,7 @@ import javax.swing.BorderFactory;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
@@ -38,8 +39,9 @@ public class GuiMain {
     private final JPanel screenHolder = new JPanel(cards);
     private final JFrame frame = new JFrame("Smart Pill Box Simulator");
 
-    /** Status strip at the bottom: shows the simulated day/time everywhere. */
-    private final JLabel clockLabel = new JLabel("MON 08:00", SwingConstants.CENTER);
+    /** Status strip at the bottom: shows the simulated day/time everywhere.
+     *  Filled by refreshClock() during startup - never a hardcoded default. */
+    private final JLabel clockLabel = new JLabel(" ", SwingConstants.CENTER);
 
     public GuiMain() {
         controller.initialize();          // loads data files / demo accounts
@@ -48,8 +50,8 @@ public class GuiMain {
 
     private void buildFrame() {
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        frame.setPreferredSize(new Dimension(560, 640));
-        frame.setMinimumSize(new Dimension(520, 560));
+        frame.setPreferredSize(new Dimension(620, 660));
+        frame.setMinimumSize(new Dimension(480, 520));
         frame.getContentPane().setBackground(GuiTheme.BACKGROUND);
 
         // ---- top banner ----
@@ -82,8 +84,17 @@ public class GuiMain {
         screenHolder.add(caregiverPanel, CAREGIVER);
         screenHolder.add(reportsPanel, REPORTS);
 
+        // Wrap the cards in a scroll pane: at small window sizes the screens
+        // scroll instead of clipping, and the clock strip stays visible.
+        JScrollPane scroll = new JScrollPane(screenHolder);
+        scroll.setBorder(null);
+        scroll.setBackground(GuiTheme.BACKGROUND);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setAlignmentX(JScrollPane.CENTER_ALIGNMENT);
+
         frame.add(banner, BorderLayout.NORTH);
-        frame.add(screenHolder, BorderLayout.CENTER);
+        frame.add(scroll, BorderLayout.CENTER);
         frame.add(statusBar, BorderLayout.SOUTH);
 
         // Save data on window close - same guarantee the console exit gives.
@@ -97,6 +108,11 @@ public class GuiMain {
 
         frame.pack();
         frame.setLocationRelativeTo(null);   // centre on screen
+
+        // Sync the clock strip with the controller state loaded by initialize()
+        // (data/settings.txt), instead of leaving the construction-time default
+        // "MON 08:00" on screen until the first navigation happens.
+        refreshClock();
     }
 
     // ---------- navigation API used by all screens ----------
@@ -121,6 +137,15 @@ public class GuiMain {
     public void refreshClock() {
         clockLabel.setText(controller.getCurrentDay() + "  " + controller.getCurrentTime()
                 + "  (" + controller.getSimulatedDate() + ")");
+    }
+
+    /**
+     * Opens the reports screen for a caregiver (M4). Called by the caregiver
+     * dashboard; keeps the reports panel's context and Back button correct.
+     */
+    public void openReportsFor(Caregiver c) {
+        reportsPanel.openFor(c);
+        showScreen(REPORTS);
     }
 
     /**

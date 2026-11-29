@@ -16,32 +16,54 @@ import javax.swing.UIManager;
 
 /**
  * Shared look-and-feel for every GUI screen (GUI phase, Member 1).
- * One place for colours, fonts and reusable rounded components so the whole
- * team's screens look identical. Pure UI - no business logic, no controller
- * calls. All screens build their components through this kit.
+ *
+ * Palette: soft sage green + terracotta accent on warm off-white - modern,
+ * calm and healthcare-appropriate. Font: Candara preferred, Aptos or
+ * Trebuchet MS fallback, dialog sans-serif as last resort.
+ * Pure UI - no business logic, no controller calls.
  */
 public final class GuiTheme {
 
-    // ---------- colour palette (soft healthcare blue / white / neutrals) ----------
-    public static final Color PRIMARY       = new Color(0x2E, 0x6D, 0xA4);  // soft blue
-    public static final Color PRIMARY_DARK  = new Color(0x24, 0x56, 0x84);
-    public static final Color PRIMARY_LIGHT = new Color(0xE8, 0xF1, 0xF8);  // pale blue
-    public static final Color BACKGROUND    = new Color(0xF5, 0xF8, 0xFA);  // near-white
+    // ---------- colour palette ----------
+    public static final Color PRIMARY       = new Color(0x24, 0x3B, 0x35);  // primary dark green
+    public static final Color PRIMARY_DARK  = new Color(0x24, 0x3B, 0x35);  // same as primary (dark anchor)
+    public static final Color PRIMARY_LIGHT = new Color(0xDC, 0xE8, 0xE1);  // pale sage
+    public static final Color BACKGROUND    = new Color(0xF7, 0xF5, 0xF0);  // warm off-white
     public static final Color CARD          = Color.WHITE;
-    public static final Color TEXT_DARK     = new Color(0x2C, 0x33, 0x3E);
-    public static final Color TEXT_MUTED    = new Color(0x6B, 0x74, 0x80);
-    public static final Color SUCCESS       = new Color(0x2E, 0x8B, 0x6E);
-    public static final Color ERROR         = new Color(0xC0, 0x39, 0x2B);
-    public static final Color ERROR_LIGHT   = new Color(0xFA, 0xEB, 0xE9);
+    public static final Color ACCENT        = new Color(0xC7, 0x7D, 0x63);  // terracotta
+    public static final Color SAGE          = new Color(0x8F, 0xA9, 0x9B);  // sage green
+    public static final Color TEXT_DARK     = new Color(0x26, 0x33, 0x2F);
+    public static final Color TEXT_MUTED    = new Color(0x74, 0x81, 0x7B);
+    public static final Color BORDER        = new Color(0xE3, 0xE7, 0xE2);
+    public static final Color SUCCESS       = new Color(0x24, 0x3B, 0x35);
+    public static final Color ERROR         = new Color(0xC7, 0x7D, 0x63);
+    public static final Color ERROR_LIGHT   = new Color(0xFA, 0xEF, 0xEB);
 
-    // ---------- typography ----------
-    public static final Font TITLE_FONT  = new Font("Segoe UI", Font.BOLD, 24);
-    public static final Font HEADER_FONT = new Font("Segoe UI", Font.BOLD, 17);
-    public static final Font BODY_FONT   = new Font("Segoe UI", Font.PLAIN, 14);
-    public static final Font SMALL_FONT  = new Font("Segoe UI", Font.PLAIN, 12);
-    public static final Font BUTTON_FONT = new Font("Segoe UI", Font.BOLD, 14);
+    // ---------- typography (Candara -> Aptos -> Trebuchet MS -> Dialog) ----------
+    private static final String[] FONT_CANDIDATES = {"Candara", "Aptos", "Trebuchet MS"};
 
-    private static final int ARC = 18;   // corner radius for rounded components
+    private static String resolveFontName() {
+        java.awt.GraphicsEnvironment env = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment();
+        String[] available = env.getAvailableFontFamilyNames();
+        for (String candidate : FONT_CANDIDATES) {
+            for (String installed : available) {
+                if (installed.equalsIgnoreCase(candidate)) {
+                    return installed;
+                }
+            }
+        }
+        return "Dialog";   // always exists
+    }
+
+    private static final String FONT_NAME = resolveFontName();
+
+    public static final Font TITLE_FONT  = new Font(FONT_NAME, Font.BOLD, 22);
+    public static final Font HEADER_FONT = new Font(FONT_NAME, Font.BOLD, 16);
+    public static final Font BODY_FONT   = new Font(FONT_NAME, Font.PLAIN, 13);
+    public static final Font SMALL_FONT  = new Font(FONT_NAME, Font.PLAIN, 12);
+    public static final Font BUTTON_FONT = new Font(FONT_NAME, Font.BOLD, 13);
+
+    private static final int ARC = 14;   // corner radius for rounded components
 
     private GuiTheme() { }   // static-only class, never instantiated
 
@@ -50,7 +72,7 @@ public final class GuiTheme {
         try {
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
         } catch (Exception e) {
-            // fall back to the default metal look - never crash the GUI over cosmetics
+            // never crash the GUI over cosmetics
         }
         UIManager.put("OptionPane.messageFont", BODY_FONT);
         UIManager.put("OptionPane.buttonFont", BUTTON_FONT);
@@ -58,12 +80,14 @@ public final class GuiTheme {
         UIManager.put("PasswordField.font", BODY_FONT);
         UIManager.put("Label.font", BODY_FONT);
         UIManager.put("ComboBox.font", BODY_FONT);
+        UIManager.put("OptionPane.background", BACKGROUND);
+        UIManager.put("Panel.background", BACKGROUND);
     }
 
     // ---------- factory methods (one style, used by every screen) ----------
 
-    /** Rounded white "card" panel with soft border, used as each screen's body. */
-    public static JPanel card(int width, int height) {
+    /** Rounded white "card" panel, used as each screen's body. */
+    public static JPanel card() {
         JPanel p = new JPanel() {
             @Override
             protected void paintComponent(Graphics g) {
@@ -72,17 +96,29 @@ public final class GuiTheme {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setColor(CARD);
                 g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC));
+                g2.setColor(BORDER);
+                g2.draw(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC));
                 g2.dispose();
             }
         };
-        p.setPreferredSize(new Dimension(width, height));
         p.setBackground(CARD);
-        p.setOpaque(false);
-        p.setBorder(BorderFactory.createEmptyBorder(24, 28, 24, 28));
+        p.setOpaque(true);
+        p.setBorder(BorderFactory.createEmptyBorder(18, 22, 18, 22));
         return p;
     }
 
-    /** Primary rounded button (soft blue). */
+    /**
+     * Rounded white card with a preferred size (kept for compatibility with
+     * existing screens). The size is a PREFERENCE, not a fixed bound, so
+     * layouts can still grow or shrink the card inside a scroll pane.
+     */
+    public static JPanel card(int width, int height) {
+        JPanel p = card();
+        p.setPreferredSize(new Dimension(width, height));
+        return p;
+    }
+
+    /** Primary button (dark green fill, white text). */
     public static JButton primaryButton(String text) {
         JButton b = new JButton(text) {
             @Override
@@ -99,13 +135,36 @@ public final class GuiTheme {
         return b;
     }
 
+    /** Accent button (terracotta fill) for the most important action on a screen. */
+    public static JButton accentButton(String text) {
+        JButton b = new JButton(text) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(getBackground());
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        styleButton(b, ACCENT, Color.WHITE);
+        return b;
+    }
+
     /** Secondary (outline) button, e.g. "Back" or "Cancel". */
     public static JButton secondaryButton(String text) {
         JButton b = new JButton(text);
-        styleButton(b, CARD, PRIMARY_DARK);
+        styleButton(b, CARD, PRIMARY);
+        b.setBackground(CARD);
+        b.setOpaque(true);
+        b.setContentAreaFilled(true);
+        b.setBorderPainted(true);
         b.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(PRIMARY, 1, true),
-                BorderFactory.createEmptyBorder(8, 22, 8, 22)));
+                BorderFactory.createCompoundBorder(
+                        BorderFactory.createLineBorder(BORDER, 1, true),
+                        BorderFactory.createLineBorder(SAGE, 1, true)),
+                BorderFactory.createEmptyBorder(6, 16, 6, 16)));
         return b;
     }
 
@@ -118,18 +177,20 @@ public final class GuiTheme {
         b.setContentAreaFilled(false);
         b.setOpaque(true);
         b.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        b.setPreferredSize(new Dimension(220, 42));
-        b.setBorder(BorderFactory.createEmptyBorder(8, 22, 8, 22));
+        b.setPreferredSize(new Dimension(170, 34));
+        b.setBorder(BorderFactory.createEmptyBorder(6, 16, 6, 16));
     }
 
     /** Styled text field. */
     public static JTextField textField(int columns) {
         JTextField f = new JTextField(columns);
         f.setFont(BODY_FONT);
-        f.setBackground(BACKGROUND);
+        f.setBackground(CARD);
+        f.setForeground(TEXT_DARK);
+        f.setCaretColor(TEXT_DARK);
         f.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(0xC9, 0xD4, 0xDE), 1, true),
-                BorderFactory.createEmptyBorder(8, 10, 8, 10)));
+                BorderFactory.createLineBorder(BORDER, 1, true),
+                BorderFactory.createEmptyBorder(6, 9, 6, 9)));
         return f;
     }
 
@@ -137,10 +198,12 @@ public final class GuiTheme {
     public static JPasswordField passwordField(int columns) {
         JPasswordField f = new JPasswordField(columns);
         f.setFont(BODY_FONT);
-        f.setBackground(BACKGROUND);
+        f.setBackground(CARD);
+        f.setForeground(TEXT_DARK);
+        f.setCaretColor(TEXT_DARK);
         f.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(0xC9, 0xD4, 0xDE), 1, true),
-                BorderFactory.createEmptyBorder(8, 10, 8, 10)));
+                BorderFactory.createLineBorder(BORDER, 1, true),
+                BorderFactory.createEmptyBorder(6, 9, 6, 9)));
         return f;
     }
 
