@@ -396,6 +396,17 @@ public class PillBoxController {
             return "Dose skipped: " + med.getName() + " (not taken on purpose, no pill removed).";
         }
 
+    /**
+     * Returns the medicines currently due for one patient (inside the
+     * confirmation window [dose time, dose time + 30 min) on the simulated
+     * day). The GUI uses this to present a selectable list; dose confirmation
+     * itself still goes through confirmDose(), which re-validates everything.
+     */
+    public Medication[] getDueMedications(Patient p) {
+        schedule.rebuild(p);
+        return schedule.checkDue(currentDay, currentTime);
+    }
+
     /** Returns this patient's dose history as text. */
     public String getHistoryText(Patient p) {
         StringBuilder sb = new StringBuilder();
@@ -521,6 +532,23 @@ public class PillBoxController {
         // Persist immediately: the new medicine must survive an abnormal exit.
         files.saveAll(this);
         return "Added " + name + " for " + p.getName() + ".";
+    }
+
+    /**
+     * Next free medicine id (M001, M002, ...) scanning ALL patients' medicine
+     * lists for gaps, so ids are globally unique even after records were
+     * removed or skipped. Returns null in the (practically impossible) case
+     * that no id below M999 is free. Uniqueness is still re-validated by
+     * addMedicine before any record is stored.
+     */
+    public String nextMedicineId() {
+        for (int n = 1; n <= 999; n++) {
+            String candidate = String.format("M%03d", n);
+            if (findMedicationGlobal(candidate, null) == null) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     /** Returns stock for every medicine of the caregiver's patients. */

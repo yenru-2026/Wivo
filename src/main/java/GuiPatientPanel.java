@@ -8,11 +8,13 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
+import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 
@@ -95,14 +97,74 @@ public class GuiPatientPanel extends JPanel {
     }
 
     private void confirmDose() {
-        String medId = askMedId("Confirm dose", "Medicine id to confirm (e.g. M001):");
-        if (medId == null) return;
-        try {
-            String result = app.getController().confirmDose(patient, medId);
-            infoDialog("Dose confirmed", result);
+        // Medicines currently due for THIS logged-in patient, from the backend.
+        Medication[] due = app.getController().getDueMedications(patient);
+        if (due == null || due.length == 0) {
+            infoDialog("Confirm dose",
+                    "No medicine is due right now.\n(Doses are due for 30 minutes"
+                    + " from their scheduled time.)");
+            return;
+        }
+
+        // Selectable checklist: user-friendly label per medicine (name, dose
+        // time, dosage) - no internal ids as the main label. The id is kept
+        // in a parallel array and passed to the backend on confirmation.
+        JCheckBox[] boxes = new JCheckBox[due.length];
+        String[] medIds = new String[due.length];
+        JPanel list = new JPanel();
+        list.setLayout(new javax.swing.BoxLayout(list, javax.swing.BoxLayout.Y_AXIS));
+        list.setBackground(GuiTheme.CARD);
+        for (int i = 0; i < due.length; i++) {
+            Medication m = due[i];
+            medIds[i] = m.getId();
+            String label = m.getName() + "   -   " + m.getTime()
+                    + (m.getDose() == null || m.getDose().isEmpty() ? "" : "   -   " + m.getDose());
+            boxes[i] = new JCheckBox(label);
+            boxes[i].setFont(GuiTheme.BODY_FONT);
+            boxes[i].setBackground(GuiTheme.CARD);
+            boxes[i].setForeground(GuiTheme.TEXT_DARK);
+            boxes[i].setFocusPainted(false);
+            list.add(boxes[i]);
+        }
+        JScrollPane listScroll = new JScrollPane(list);
+        listScroll.setPreferredSize(new Dimension(340, Math.min(150, due.length * 34 + 12)));
+        listScroll.setBorder(BorderFactory.createLineBorder(GuiTheme.BORDER, 1, true));
+
+        JPanel form = new JPanel(new java.awt.BorderLayout(0, 8));
+        form.setBackground(GuiTheme.CARD);
+        form.add(GuiTheme.label("Select the medicine(s) you have taken:"), java.awt.BorderLayout.NORTH);
+        form.add(listScroll, java.awt.BorderLayout.CENTER);
+
+        int ok = JOptionPane.showConfirmDialog(this, form,
+                "Confirm dose taken", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (ok != JOptionPane.OK_OPTION) return;
+
+        // Collect the selected medicines and confirm each one through the
+        // existing controller method (which re-validates day, duplicates,
+        // window and stock, and persists the log).
+        StringBuilder success = new StringBuilder();
+        StringBuilder errors = new StringBuilder();
+        int confirmed = 0;
+        for (int i = 0; i < boxes.length; i++) {
+            if (!boxes[i].isSelected()) continue;
+            try {
+                String result = app.getController().confirmDose(patient, medIds[i]);
+                confirmed++;
+                success.append(result).append("\n");
+            } catch (PillBoxException e) {
+                // e.g. already recorded or no longer inside the window.
+                errors.append(medIds[i]).append(": ").append(e.getMessage()).append("\n");
+            }
+        }
+        if (confirmed == 0 && errors.length() > 0) {
+            errorDialog("Confirm dose", errors.toString().trim());
+        } else {
+            String message = success.toString().trim();
+            if (errors.length() > 0) {
+                message += "\n\nCould not confirm:\n" + errors.toString().trim();
+            }
+            infoDialog("Dose confirmed", message);
             app.refreshClock();
-        } catch (PillBoxException e) {
-            errorDialog("Cannot confirm dose", e.getMessage());
         }
     }
 

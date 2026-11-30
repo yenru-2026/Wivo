@@ -1,5 +1,3 @@
-M001|P001|Metformin|500mg|08:00|DAILY|5|May cause nausea
-M002|P001|Vitamin D|1000IU|20:00|MON,WED,FRI|20|Take after food
-M003|P001|Vitamin G|1 tablet|10:00|DAILY|20|
-M003|P002|Vitamin C|1 tablet|09:00|DAILY|20|
-M004|P002|TestMed A|1 tablet|10:00|DAILY|20|
+M002|P001|Vitamin C|1 tablet|08:00|DAILY|19|
+M003|P001|Vitamin D|1000IU|20:00|MON,WED,FRI|10|
+M001|P002|Metformin|500mg|08:00|DAILY|10|May cause nausea

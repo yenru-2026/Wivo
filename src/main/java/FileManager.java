@@ -172,11 +172,12 @@ public class FileManager {
      */
     public void resetAllData() {
         new File("data").mkdirs();
+        new File("logs").mkdirs();
         replaceFile(USERS_FILE, "");
         replaceFile(CAREGIVERS_FILE, "");
         replaceFile(MEDICINES_FILE, "");
         replaceFile(DOSE_LOG_FILE, "");
-        replaceFile(ALERT_FILE, "");
+        replaceFile(AlertManager.ALERT_FILE, "");
         File settings = new File(SETTINGS_FILE);
         if (settings.exists()) {
             settings.delete();

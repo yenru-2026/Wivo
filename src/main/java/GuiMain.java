@@ -29,14 +29,12 @@ public class GuiMain {
     public static final String PATIENT = "PATIENT";
     public static final String CAREGIVER = "CAREGIVER";
     public static final String REPORTS = "REPORTS";
-    public static final String SETTINGS = "SETTINGS";
 
-    /** The role screens + shared result/settings pages, created once and shared. */
+    /** The role screens + shared result page, created once and shared. */
     private final GuiPatientPanel patientPanel = new GuiPatientPanel(this);
     private final GuiCaregiverPanel caregiverPanel = new GuiCaregiverPanel(this);
     private final GuiReportsPanel reportsPanel = new GuiReportsPanel(this);
     private final GuiResultPanel resultPanel = new GuiResultPanel(this);
-    private final GuiSettingsPanel settingsPanel = new GuiSettingsPanel(this);
 
     private final PillBoxController controller = new PillBoxController();
     private final CardLayout cards = new CardLayout();
@@ -85,7 +83,6 @@ public class GuiMain {
         screenHolder.add(caregiverPanel, CAREGIVER);
         screenHolder.add(reportsPanel, REPORTS);
         screenHolder.add(resultPanel, RESULT);
-        screenHolder.add(settingsPanel, SETTINGS);
 
         // Wrap the cards in a scroll pane: at small window sizes the screens
         // scroll vertically (and horizontally only when truly necessary)
@@ -171,14 +168,6 @@ public class GuiMain {
             caregiverPanel.openFor((Caregiver) user);
             showScreen(CAREGIVER);
         }
-    }
-
-    /**
-     * Returns to the welcome screen and forgets any logged-in role context
-     * (used after a data reset, when all accounts no longer exist).
-     */
-    public void logout() {
-        showScreen(WELCOME);
     }
 
     /** Entry point for the GUI version. Console Main.java stays untouched. */
