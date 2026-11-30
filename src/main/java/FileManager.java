@@ -23,6 +23,9 @@ public class FileManager {
     public static final String DOSE_LOG_FILE = "data/dose_log.txt";
     /** One line: day|time (e.g. MON|08:15). Written when the simulated clock changes. */
     public static final String SETTINGS_FILE = "data/settings.txt";
+    /** Marker file: exists once the app has run before, so demo accounts are
+     *  created only on a TRUE first run - never after a data reset. */
+    public static final String DEMO_FLAG_FILE = "data/demo.txt";
 
     /**
      * TODO (Member 3): read the four data files and fill the controller's arrays
@@ -143,6 +146,42 @@ public class FileManager {
     public void saveSimulatedTime(String day, String time) {
         new File("data").mkdirs();
         replaceFile(SETTINGS_FILE, day + "|" + time + System.lineSeparator());
+    }
+
+    /** True once the app has ever created data (first-run marker exists). */
+    public boolean hasRunBefore() {
+        return new File(DEMO_FLAG_FILE).exists();
+    }
+
+    /** Writes the first-run marker so demo accounts are never re-created after a reset. */
+    public void markHasRun() {
+        try {
+            new File("data").mkdirs();
+            new java.io.FileOutputStream(DEMO_FLAG_FILE).close();
+        } catch (IOException e) {
+            System.out.println("Could not write " + DEMO_FLAG_FILE + ".");
+        }
+    }
+
+    /**
+     * Resets ALL application data: the four data files are emptied (the files
+     * themselves are kept), the alert log is emptied, the first-run marker is
+     * created so demo data is NOT re-inserted on the next start, and the
+     * simulated clock file is removed (defaults back to MON 08:00).
+     * Source code, reports and unrelated files are untouched.
+     */
+    public void resetAllData() {
+        new File("data").mkdirs();
+        replaceFile(USERS_FILE, "");
+        replaceFile(CAREGIVERS_FILE, "");
+        replaceFile(MEDICINES_FILE, "");
+        replaceFile(DOSE_LOG_FILE, "");
+        replaceFile(ALERT_FILE, "");
+        File settings = new File(SETTINGS_FILE);
+        if (settings.exists()) {
+            settings.delete();
+        }
+        markHasRun();   // empty must stay empty - no demo data resurrection
     }
 
     /**

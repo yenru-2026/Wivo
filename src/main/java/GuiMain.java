@@ -15,24 +15,28 @@ import javax.swing.SwingUtilities;
  * Main application window for the Smart Pill Box GUI (GUI phase, Member 1).
  *
  * Owns ONE PillBoxController (the same backend the console uses - untouched)
- * and switches screens with a CardLayout. Members 2, 3 and 4 will add their
- * panels as additional cards by calling addScreen(...). Pure navigation and
- * presentation: every action goes through existing controller methods.
+ * and switches screens with a CardLayout. Pure navigation and presentation:
+ * every action goes through existing controller methods.
+ * The simulated-time functions live in the caregiver dashboard (and the
+ * shared clock strip); the standalone clock screen was retired.
  */
 public class GuiMain {
 
     public static final String WELCOME = "WELCOME";
     public static final String LOGIN = "LOGIN";
     public static final String REGISTER = "REGISTER";
-    public static final String CLOCK = "CLOCK";
+    public static final String RESULT = "RESULT";
     public static final String PATIENT = "PATIENT";
     public static final String CAREGIVER = "CAREGIVER";
     public static final String REPORTS = "REPORTS";
+    public static final String SETTINGS = "SETTINGS";
 
-    /** The three role screens, created once and shared (login fills them in). */
+    /** The role screens + shared result/settings pages, created once and shared. */
     private final GuiPatientPanel patientPanel = new GuiPatientPanel(this);
     private final GuiCaregiverPanel caregiverPanel = new GuiCaregiverPanel(this);
     private final GuiReportsPanel reportsPanel = new GuiReportsPanel(this);
+    private final GuiResultPanel resultPanel = new GuiResultPanel(this);
+    private final GuiSettingsPanel settingsPanel = new GuiSettingsPanel(this);
 
     private final PillBoxController controller = new PillBoxController();
     private final CardLayout cards = new CardLayout();
@@ -44,7 +48,7 @@ public class GuiMain {
     private final JLabel clockLabel = new JLabel(" ", SwingConstants.CENTER);
 
     public GuiMain() {
-        controller.initialize();          // loads data files / demo accounts
+        controller.initialize();          // loads data files / demo accounts / saved time
         buildFrame();
     }
 
@@ -71,27 +75,27 @@ public class GuiMain {
         statusBar.add(new JLabel("Simulated time:") {{ setFont(GuiTheme.SMALL_FONT); setForeground(GuiTheme.TEXT_MUTED); }});
         statusBar.add(clockLabel);
 
-        // ---- the M1 screens as cards ----
+        // ---- screens as cards ----
         screenHolder.setBackground(GuiTheme.BACKGROUND);
         screenHolder.setBorder(BorderFactory.createEmptyBorder(14, 14, 8, 14));
         screenHolder.add(new GuiWelcomePanel(this), WELCOME);
         screenHolder.add(new GuiLoginPanel(this), LOGIN);
         screenHolder.add(new GuiRegisterPanel(this), REGISTER);
-        screenHolder.add(new GuiClockPanel(this), CLOCK);
-
-        // ---- role screens (M2 patient, M3 caregiver, M4 reports) ----
         screenHolder.add(patientPanel, PATIENT);
         screenHolder.add(caregiverPanel, CAREGIVER);
         screenHolder.add(reportsPanel, REPORTS);
+        screenHolder.add(resultPanel, RESULT);
+        screenHolder.add(settingsPanel, SETTINGS);
 
         // Wrap the cards in a scroll pane: at small window sizes the screens
-        // scroll instead of clipping, and the clock strip stays visible.
+        // scroll vertically (and horizontally only when truly necessary)
+        // instead of clipping, and the clock strip stays visible.
         JScrollPane scroll = new JScrollPane(screenHolder);
         scroll.setBorder(null);
         scroll.setBackground(GuiTheme.BACKGROUND);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
-        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        scroll.setAlignmentX(JScrollPane.CENTER_ALIGNMENT);
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        scroll.getHorizontalScrollBar().setUnitIncrement(16);
 
         frame.add(banner, BorderLayout.NORTH);
         frame.add(scroll, BorderLayout.CENTER);
@@ -128,6 +132,12 @@ public class GuiMain {
         screenHolder.add(panel, name);
     }
 
+    /** Shows the shared result page filled with a controller-produced text. */
+    public void showResult(String title, String text, String backTarget) {
+        resultPanel.display(title, text, backTarget);
+        showScreen(RESULT);
+    }
+
     /** The single shared controller instance (read-only access for screens). */
     public PillBoxController getController() {
         return controller;
@@ -161,6 +171,14 @@ public class GuiMain {
             caregiverPanel.openFor((Caregiver) user);
             showScreen(CAREGIVER);
         }
+    }
+
+    /**
+     * Returns to the welcome screen and forgets any logged-in role context
+     * (used after a data reset, when all accounts no longer exist).
+     */
+    public void logout() {
+        showScreen(WELCOME);
     }
 
     /** Entry point for the GUI version. Console Main.java stays untouched. */

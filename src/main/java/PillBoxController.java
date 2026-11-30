@@ -98,8 +98,12 @@ public class PillBoxController {
                 currentTime = savedTime[1];
             }
         }
-        if (patientCount == 0 && caregiverCount == 0) {
+        if (patientCount == 0 && caregiverCount == 0 && !files.hasRunBefore()) {
+            // Demo accounts only on a TRUE first run (no data and no marker
+            // file). After a reset the marker exists, so empty files stay
+            // empty instead of getting demo records written back into them.
             loadDemoData();
+            files.markHasRun();
         }
     }
 
@@ -107,6 +111,35 @@ public class PillBoxController {
     public void saveAll() {
         files.saveAll(this);
         files.saveSimulatedTime(currentDay, currentTime);
+    }
+
+    /**
+     * Resets ALL application data after the caller has confirmed:
+     * clears users, patients, caregivers, medicines, dose logs and alerts
+     * from memory AND from the data files (files are kept, contents emptied),
+     * and resets the simulated clock to MON 08:00. Old records cannot
+     * reappear in the same session or after a restart, and demo data is
+     * NOT re-inserted on the next start.
+     */
+    public void resetApplicationData() {
+        // 1. Clear all in-memory state so nothing old survives this session.
+        for (int i = 0; i < patientCount; i++) {
+            patients[i] = null;
+        }
+        patientCount = 0;
+        for (int i = 0; i < caregiverCount; i++) {
+            caregivers[i] = null;
+        }
+        caregiverCount = 0;
+        for (int i = 0; i < logCount; i++) {
+            logs[i] = null;
+        }
+        logCount = 0;
+        // 2. Reset the simulated clock.
+        currentDay = "MON";
+        currentTime = "08:00";
+        // 3. Clear the data files (and the settings + alert logs), keeping the files.
+        files.resetAllData();
     }
 
     /** Temporary accounts so the team can test before file loading works. */

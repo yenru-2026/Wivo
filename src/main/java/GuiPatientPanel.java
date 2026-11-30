@@ -1,7 +1,5 @@
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
@@ -10,26 +8,26 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
-import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 
 /**
  * Patient dashboard (GUI phase, Member 2).
  *
- * Shows after login when the User is a Patient. All features call existing
- * controller methods; nothing is re-implemented:
+ * A clean MENU of patient actions; every result is shown on the shared
+ * GuiResultPanel card (or a small dialog for confirmations), not in a
+ * reserved empty box on this screen. All features call existing controller
+ * methods; nothing is re-implemented:
  *   getScheduleText, confirmDose, skipDose, getHistoryText, pressEmergency,
  *   getHabitTipsText (via SwingWorker - the AI call can block for seconds).
  * Alarm mode uses Patient.getAlarmMode()/setAlarmMode() (setAlarmMode safely
- * ignores values that are not LOUD/VIBRATE/BOTH; the dialog only offers those).
+ * ignores values that are not LOUD/VIBRATE/BOTH; the dialog offers only those).
+ * No simulated-time controls here - those belong to the caregiver section.
  */
 public class GuiPatientPanel extends JPanel {
 
@@ -37,7 +35,6 @@ public class GuiPatientPanel extends JPanel {
     private Patient patient;
 
     private final JLabel headerLabel = new JLabel();
-    private final JTextArea contentArea = new JTextArea(14, 36);
 
     public GuiPatientPanel(GuiMain app) {
         this.app = app;
@@ -49,42 +46,21 @@ public class GuiPatientPanel extends JPanel {
         headerLabel.setAlignmentX(CENTER_ALIGNMENT);
         add(Box.createVerticalStrut(14));
         add(headerLabel);
-        add(Box.createVerticalStrut(4));
-        JLabel sub = GuiTheme.hint("Your pill box - schedule, doses and reminders");
-        sub.setAlignmentX(CENTER_ALIGNMENT);
-        add(sub);
-        add(Box.createVerticalStrut(12));
+        add(Box.createVerticalStrut(16));
 
-        // ---- content card: schedule / history / AI tips shown here ----
-        JPanel card = GuiTheme.card(470, 330);
-        card.setLayout(new BorderLayout());
-        contentArea.setEditable(false);
-        contentArea.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        contentArea.setBackground(GuiTheme.BACKGROUND);
-        contentArea.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-        contentArea.setLineWrap(true);
-        contentArea.setWrapStyleWord(true);
-        JScrollPane scroll = new JScrollPane(contentArea);
-        scroll.setBorder(BorderFactory.createLineBorder(new Color(0xC9, 0xD4, 0xDE), 1, true));
-        card.add(scroll, BorderLayout.CENTER);
+        // ---- action menu (wrapping grid; results go to their own page) ----
+        JPanel card = GuiTheme.card(460, 260);
+        card.setLayout(new java.awt.GridLayout(0, 2, 10, 10));
+        card.add(action("View today's schedule", e -> showSchedule()));
+        card.add(action("Check dose history", e -> showHistory()));
+        card.add(action("Confirm dose taken", e -> confirmDose()));
+        card.add(action("Skip dose", e -> skipDose()));
+        card.add(action("Habit tips (AI)", e -> askHabitTips()));
+        card.add(action("Emergency", e -> emergency()));
+        card.add(action("Alarm mode", e -> changeAlarmMode()));
         add(card);
 
-        add(Box.createVerticalStrut(12));
-
-        // ---- action buttons (wrap via GridLayout so narrow windows re-flow) ----
-        JPanel rows = new JPanel(new java.awt.GridLayout(0, 2, 10, 10));
-        rows.setOpaque(false);
-        rows.add(action("View today's schedule", e -> showSchedule()));
-        rows.add(action("Check dose history", e -> showHistory()));
-        rows.add(action("Confirm dose taken", e -> confirmDose()));
-        rows.add(action("Skip dose", e -> skipDose()));
-        rows.add(action("Habit tips (AI)", e -> askHabitTips()));
-        rows.add(action("Emergency", e -> emergency()));
-        rows.add(action("Alarm mode", e -> changeAlarmMode()));
-        rows.setMaximumSize(new java.awt.Dimension(480, Integer.MAX_VALUE));
-        add(rows);
-
-        add(Box.createVerticalStrut(10));
+        add(Box.createVerticalStrut(14));
 
         JPanel navRow = new JPanel();
         navRow.setOpaque(false);
@@ -96,38 +72,26 @@ public class GuiPatientPanel extends JPanel {
         add(Box.createVerticalGlue());
     }
 
-    private JPanel buttonRow() {
-        JPanel p = new JPanel();
-        p.setOpaque(false);
-        p.setLayout(new BoxLayout(p, BoxLayout.X_AXIS));
-        return p;
-    }
-
     private JButton action(String text, java.awt.event.ActionListener l) {
-        JButton b = GuiTheme.primaryButton(text);
-        b.setPreferredSize(new Dimension(150, 38));
-        b.setMaximumSize(new Dimension(160, 38));
-        b.addActionListener(l);
-        return b;
+        return GuiTheme.menuButton(text, l);
     }
 
     /** Called by the login screen right after a successful patient login. */
     public void openFor(Patient p) {
         this.patient = p;
         headerLabel.setText("Patient: " + p.getName() + " (" + p.getId() + ")");
-        showSchedule();
     }
 
     // ---------- feature actions (all delegate to the controller) ----------
 
     private void showSchedule() {
-        contentArea.setText(app.getController().getScheduleText(patient));
-        contentArea.setCaretPosition(0);
+        app.showResult("Today's schedule",
+                app.getController().getScheduleText(patient), GuiMain.PATIENT);
     }
 
     private void showHistory() {
-        contentArea.setText(app.getController().getHistoryText(patient));
-        contentArea.setCaretPosition(0);
+        app.showResult("Dose history",
+                app.getController().getHistoryText(patient), GuiMain.PATIENT);
     }
 
     private void confirmDose() {
@@ -137,7 +101,6 @@ public class GuiPatientPanel extends JPanel {
             String result = app.getController().confirmDose(patient, medId);
             infoDialog("Dose confirmed", result);
             app.refreshClock();
-            showSchedule();   // stock count changed
         } catch (PillBoxException e) {
             errorDialog("Cannot confirm dose", e.getMessage());
         }
@@ -149,7 +112,6 @@ public class GuiPatientPanel extends JPanel {
         try {
             String result = app.getController().skipDose(patient, medId);
             infoDialog("Dose skipped", result);
-            showHistory();
         } catch (PillBoxException e) {
             errorDialog("Cannot skip dose", e.getMessage());
         }
@@ -167,7 +129,9 @@ public class GuiPatientPanel extends JPanel {
 
     private void askHabitTips() {
         final Patient p = patient;
-        setBusy(true, "Asking the AI coach...");
+        JOptionPane.showMessageDialog(this,
+                "Asking the AI coach...\nThe result will appear on the next page.",
+                "Habit tips", JOptionPane.INFORMATION_MESSAGE);
         new SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() {
@@ -175,10 +139,8 @@ public class GuiPatientPanel extends JPanel {
             }
             @Override
             protected void done() {
-                setBusy(false, null);
                 try {
-                    contentArea.setText(get());
-                    contentArea.setCaretPosition(0);
+                    app.showResult("AI habit tips", get(), GuiMain.PATIENT);
                 } catch (Exception ex) {
                     errorDialog("AI coach", "Could not get habit tips.");
                 }
@@ -267,12 +229,5 @@ public class GuiPatientPanel extends JPanel {
 
     private void errorDialog(String title, String message) {
         JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE);
-    }
-
-    /** Disables nothing visual yet (AI worker runs in background); placeholder for busy state. */
-    private void setBusy(boolean busy, String message) {
-        if (busy && message != null) {
-            contentArea.setText(message + "\n(This can take a few seconds - please wait.)");
-        }
     }
 }

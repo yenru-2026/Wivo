@@ -135,6 +135,21 @@ public final class GuiTheme {
         return b;
     }
 
+    /**
+     * Shared standard menu/action button (200 x 36, dark green, white centred
+     * text) used by the dashboards AND the login/welcome choice buttons, so
+     * every main action in the app has exactly the same size and style.
+     */
+    public static JButton menuButton(String text, java.awt.event.ActionListener onClick) {
+        JButton b = primaryButton(text);
+        b.setPreferredSize(new Dimension(200, 36));
+        b.setMaximumSize(new Dimension(200, 36));
+        b.setAlignmentX(javax.swing.JComponent.CENTER_ALIGNMENT);
+        b.setHorizontalAlignment(JButton.CENTER);
+        b.addActionListener(onClick);
+        return b;
+    }
+
     /** Accent button (terracotta fill) for the most important action on a screen. */
     public static JButton accentButton(String text) {
         JButton b = new JButton(text) {

@@ -14,7 +14,8 @@ import java.time.format.DateTimeFormatter;
  */
 public class AlertManager {
 
-    private static final String ALERT_FILE = "logs/caregiver_alerts.txt";
+    /** Alert log path (public so FileManager's data reset can clear it too). */
+    public static final String ALERT_FILE = "logs/caregiver_alerts.txt";
 
     /** Saves the alert to the alert file and returns the text to show. */
     public String sendAlert(Caregiver c, String message) {

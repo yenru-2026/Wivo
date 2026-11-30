@@ -9,6 +9,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -19,11 +20,13 @@ import javax.swing.JTextField;
 /**
  * Caregiver dashboard (GUI phase, Member 3).
  *
- * Shows after login when the User is a Caregiver. Every feature calls an
- * existing controller method; validation happens in the backend and comes
- * back as InvalidInputException, which this screen shows as error dialogs:
- *   registerPatient, addMedicine, getStockText, getAlertsText, getDoseLogText.
- * Weekly report / AI summary buttons jump to M4's screen (GuiReportsPanel).
+ * A clean MENU of caregiver actions; text results are shown on the shared
+ * GuiResultPanel. The simulated-time functions (set day/time, view clock,
+ * missed-dose simulation, alarm info) live HERE now - the patient section
+ * has no clock controls. Every feature calls an existing controller method:
+ *   registerPatient, addMedicine, getStockText, getAlertsText, getDoseLogText,
+ *   setSimulatedTime, getDueAlarmText, markMissedDoses,
+ *   getCurrentDay/Time (shown via the shared status strip and dialogs).
  */
 public class GuiCaregiverPanel extends JPanel {
 
@@ -31,7 +34,6 @@ public class GuiCaregiverPanel extends JPanel {
     private Caregiver caregiver;
 
     private final JLabel headerLabel = new JLabel();
-    private final JTextArea contentArea = new JTextArea(13, 36);
 
     public GuiCaregiverPanel(GuiMain app) {
         this.app = app;
@@ -43,41 +45,26 @@ public class GuiCaregiverPanel extends JPanel {
         headerLabel.setAlignmentX(CENTER_ALIGNMENT);
         add(Box.createVerticalStrut(14));
         add(headerLabel);
-        add(Box.createVerticalStrut(4));
-        JLabel sub = GuiTheme.hint("Caregiver app - patients, medicines, alerts and logs");
-        sub.setAlignmentX(CENTER_ALIGNMENT);
-        add(sub);
-        add(Box.createVerticalStrut(12));
+        add(Box.createVerticalStrut(16));
 
-        // ---- content card ----
-        JPanel card = GuiTheme.card(470, 300);
-        card.setLayout(new BorderLayout());
-        contentArea.setEditable(false);
-        contentArea.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        contentArea.setBackground(GuiTheme.BACKGROUND);
-        contentArea.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-        contentArea.setLineWrap(true);
-        contentArea.setWrapStyleWord(true);
-        JScrollPane scroll = new JScrollPane(contentArea);
-        scroll.setBorder(BorderFactory.createLineBorder(new Color(0xC9, 0xD4, 0xDE), 1, true));
-        card.add(scroll, BorderLayout.CENTER);
+        // ---- action menu (wrapping grid; results go to their own page) ----
+        JPanel card = GuiTheme.card(460, 300);
+        card.setLayout(new java.awt.GridLayout(0, 2, 10, 10));
+        card.add(action("Register patient", e -> registerPatientDialog()));
+        card.add(action("Add medicine", e -> addMedicineDialog()));
+        card.add(action("Medicine stock", e -> showResult("Medicine stock",
+                app.getController().getStockText(caregiver))));
+        card.add(action("Alerts", e -> showResult("Caregiver alerts",
+                app.getController().getAlertsText(caregiver))));
+        card.add(action("Dose log", e -> showResult("Dose log",
+                app.getController().getDoseLogText(caregiver))));
+        card.add(action("Weekly report & AI", e -> openReports()));
+        card.add(action("Simulated time", e -> timeDialog()));
+        card.add(action("Simulate missed doses", e -> missedDoses()));
+        card.add(action("Settings", e -> app.showScreen(GuiMain.SETTINGS)));
         add(card);
 
-        add(Box.createVerticalStrut(12));
-
-        // ---- action rows (wrap via GridLayout so narrow windows re-flow) ----
-        JPanel rows = new JPanel(new java.awt.GridLayout(0, 2, 10, 10));
-        rows.setOpaque(false);
-        rows.add(action("Register patient", e -> registerPatientDialog()));
-        rows.add(action("Add medicine", e -> addMedicineDialog()));
-        rows.add(action("Medicine stock", e -> show(app.getController().getStockText(caregiver))));
-        rows.add(action("Alerts", e -> show(app.getController().getAlertsText(caregiver))));
-        rows.add(action("Dose log", e -> show(app.getController().getDoseLogText(caregiver))));
-        rows.add(action("Weekly report & AI", e -> openReports()));
-        rows.setMaximumSize(new java.awt.Dimension(480, Integer.MAX_VALUE));
-        add(rows);
-
-        add(Box.createVerticalStrut(10));
+        add(Box.createVerticalStrut(14));
 
         JPanel navRow = new JPanel();
         navRow.setOpaque(false);
@@ -89,6 +76,20 @@ public class GuiCaregiverPanel extends JPanel {
         add(Box.createVerticalGlue());
     }
 
+    private JButton action(String text, java.awt.event.ActionListener l) {
+        return GuiTheme.menuButton(text, l);
+    }
+
+    /** Called by the login screen right after a successful caregiver login. */
+    public void openFor(Caregiver c) {
+        this.caregiver = c;
+        headerLabel.setText("Caregiver: " + c.getName() + " (" + c.getId() + ")");
+    }
+
+    private void showResult(String title, String text) {
+        app.showResult(title, text, GuiMain.CAREGIVER);
+    }
+
     /** Opens the reports screen for the logged-in caregiver. */
     private void openReports() {
         if (caregiver != null) {
@@ -96,53 +97,95 @@ public class GuiCaregiverPanel extends JPanel {
         }
     }
 
-    private JPanel buttonRow() {
-        JPanel p = new JPanel();
-        p.setOpaque(false);
-        p.setLayout(new BoxLayout(p, BoxLayout.X_AXIS));
-        return p;
+    // ---------- simulated time functions (moved here from the clock screen) ----------
+
+    /** Dialog to set the simulated day and time; shows alarms that become due. */
+    private void timeDialog() {
+        JComboBox<String> dayBox = new JComboBox<>(AlarmSchedule.DAYS);
+        dayBox.setFont(GuiTheme.BODY_FONT);
+        // 15-minute steps for the time dropdown (fine enough for dose windows).
+        String[] times = new String[97];
+        int t = 0;
+        for (int h = 0; h < 24; h++) {
+            for (int m = 0; m < 60 && t < 96; m += 15) {
+                times[t++] = String.format("%02d:%02d", h, m);
+            }
+        }
+        times[96] = "23:59";
+        JComboBox<String> timeBox = new JComboBox<>(times);
+        timeBox.setFont(GuiTheme.BODY_FONT);
+        dayBox.setSelectedItem(app.getController().getCurrentDay());
+        timeBox.setSelectedItem(app.getController().getCurrentTime());
+
+        JPanel form = new JPanel(new GridBagLayout());
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(6, 6, 6, 6);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.gridx = 0; gbc.gridy = 0; form.add(GuiTheme.label("Day"), gbc);
+        gbc.gridx = 1; gbc.gridy = 0; form.add(dayBox, gbc);
+        gbc.gridx = 0; gbc.gridy = 1; form.add(GuiTheme.label("Time"), gbc);
+        gbc.gridx = 1; gbc.gridy = 1; form.add(timeBox, gbc);
+        JLabel current = GuiTheme.hint("Current simulated time: "
+                + app.getController().getCurrentDay() + " " + app.getController().getCurrentTime());
+        gbc.gridx = 0; gbc.gridy = 2; gbc.gridwidth = 2;
+        form.add(current, gbc);
+
+        int ok = JOptionPane.showConfirmDialog(this, form, "Set simulated day & time",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (ok != JOptionPane.OK_OPTION) return;
+
+        try {
+            String day = (String) dayBox.getSelectedItem();
+            String time = (String) timeBox.getSelectedItem();
+            app.getController().setSimulatedTime(day, time);
+            app.refreshClock();
+            String alarms = app.getController().getDueAlarmText();
+            if (alarms == null || alarms.isEmpty()) {
+                infoDialog("Simulated time",
+                        "Time set to " + day + " " + time + ".\nNo dose is due right now.");
+            } else {
+                app.showResult("Alarms due", alarms, GuiMain.CAREGIVER);
+            }
+        } catch (InvalidInputException e) {
+            errorDialog("Simulated time", e.getMessage());
+        }
     }
 
-    private JButton action(String text, java.awt.event.ActionListener l) {
-        JButton b = GuiTheme.primaryButton(text);
-        b.setPreferredSize(new Dimension(150, 38));
-        b.setMaximumSize(new Dimension(160, 38));
-        b.addActionListener(l);
-        return b;
-    }
-
-    /** Called by the login screen right after a successful caregiver login. */
-    public void openFor(Caregiver c) {
-        this.caregiver = c;
-        headerLabel.setText("Caregiver: " + c.getName() + " (" + c.getId() + ")");
-        show("Select an action to view or manage your patients.");
-    }
-
-    private void show(String text) {
-        contentArea.setText(text);
-        contentArea.setCaretPosition(0);
+    /** Runs the missed-dose simulation and shows the result on the result page. */
+    private void missedDoses() {
+        String result = app.getController().markMissedDoses();
+        app.showResult("Missed-dose simulation", result, GuiMain.CAREGIVER);
+        app.refreshClock();
     }
 
     // ---------- dialogs: gather input, delegate to controller ----------
 
     /**
-     * Register patient form. Calls controller.registerPatient(c, id, name,
-     * password, alarmMode) - the backend validates everything and throws
-     * InvalidInputException with a friendly message when something is wrong.
+     * Register patient form - the id is auto-generated (next free P00x from
+     * the controller's existing data). Calls controller.registerPatient(...);
+     * the backend validates everything and throws InvalidInputException
+     * with a friendly message when something is wrong.
      */
     private void registerPatientDialog() {
+        String generatedId = GuiRegisterPanel.nextPatientId(app.getController());
+        if (generatedId == null) {
+            errorDialog("Register patient", "No free patient ids left.");
+            return;
+        }
+
         JPanel form = new JPanel(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(5, 6, 5, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        JTextField id = GuiTheme.textField(12);
         JTextField name = GuiTheme.textField(12);
-        JTextField pw = GuiTheme.passwordField(12) instanceof JTextField ? new JTextField(12) : new JTextField(12);
+        JTextField pw = GuiTheme.passwordField(12);
         JTextField alarmMode = new JTextField("LOUD", 12);
 
-        gbc.gridx = 0; gbc.gridy = 0; form.add(GuiTheme.label("New patient id (e.g. P002)"), gbc);
-        gbc.gridx = 1; gbc.gridy = 0; form.add(id, gbc);
+        JLabel idShow = new JLabel(generatedId);
+        idShow.setFont(GuiTheme.BODY_FONT);
+        gbc.gridx = 0; gbc.gridy = 0; form.add(GuiTheme.label("Patient id (auto-generated)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 0; form.add(idShow, gbc);
         gbc.gridx = 0; gbc.gridy = 1; form.add(GuiTheme.label("Patient name"), gbc);
         gbc.gridx = 1; gbc.gridy = 1; form.add(name, gbc);
         gbc.gridx = 0; gbc.gridy = 2; form.add(GuiTheme.label("Password (min 4 chars)"), gbc);
@@ -155,11 +198,13 @@ public class GuiCaregiverPanel extends JPanel {
         if (ok != JOptionPane.OK_OPTION) return;
 
         try {
-            String result = app.getController().registerPatient(caregiver,
-                    id.getText().trim(), name.getText().trim(),
-                    pw.getText(), alarmMode.getText().trim().toUpperCase());
-            JOptionPane.showMessageDialog(this, result, "Patient registered",
-                    JOptionPane.INFORMATION_MESSAGE);
+            String result = app.getController().registerPatient(caregiver, generatedId,
+                    name.getText().trim(), new String(((JTextField) pw).getText().toCharArray()),
+                    alarmMode.getText().trim().toUpperCase());
+            JOptionPane.showMessageDialog(this,
+                    result + "\n\nPatient id: " + generatedId
+                    + "\n(Use it with the password to log in as this patient.)",
+                    "Patient registered", JOptionPane.INFORMATION_MESSAGE);
         } catch (PillBoxException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Registration failed",
                     JOptionPane.ERROR_MESSAGE);
@@ -167,10 +212,9 @@ public class GuiCaregiverPanel extends JPanel {
     }
 
     /**
-     * Add medicine form. Calls controller.addMedicine(c, patientId, medId, name,
-     * dose, time, days, stock, remarks) - all validation and limits live in the
-     * backend (per-patient + global medicine-id uniqueness, HH:mm and day-list
-     * formats, stock >= 0, list capacity).
+     * Add medicine form. Calls controller.addMedicine(...); all validation
+     * and limits live in the backend (per-patient + global medicine-id
+     * uniqueness, HH:mm and day-list formats, stock >= 0, list capacity).
      */
     private void addMedicineDialog() {
         JPanel form = new JPanel(new GridBagLayout());
@@ -229,5 +273,15 @@ public class GuiCaregiverPanel extends JPanel {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Could not add medicine",
                     JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    // ---------- small helpers ----------
+
+    private void infoDialog(String title, String message) {
+        JOptionPane.showMessageDialog(this, message, title, JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private void errorDialog(String title, String message) {
+        JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE);
     }
 }

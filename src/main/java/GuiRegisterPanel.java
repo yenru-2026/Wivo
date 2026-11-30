@@ -5,6 +5,7 @@ import java.awt.Insets;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -14,21 +15,20 @@ import javax.swing.JTextField;
 /**
  * Caregiver self-registration screen (GUI phase, Member 1).
  *
- * Backend note: caregiver registration is performed exactly like
- * ConsoleApp.registerAccount() does - the backend currently has this logic
- * only in the console UI (validated with InputHelper.isValidId/isValidName/
- * isValidPassword/isValidPhone, uniqueness via controller.findPatient/
- * findCaregiver, insert via controller.addCaregiver). Those existing public
- * methods are reused here; nothing is re-implemented and the backend is not
- * modified. (Registering a PATIENT is done by a caregiver from M3's screen
- * using controller.registerPatient(...).)
+ * The id is GENERATED automatically (next free C00x based on the users
+ * already loaded in the controller - existing backend lookups only), the
+ * password is masked with a show-password checkbox, and the new caregiver
+ * is persisted immediately via controller.saveAll() (the existing
+ * FileManager mechanism), so it survives restarts and crashes.
+ * Field validation reuses InputHelper, exactly like the console version.
  */
 public class GuiRegisterPanel extends JPanel {
 
     private final GuiMain app;
-    private final JTextField idField = GuiTheme.textField(14);
+    private final JLabel idLabel = new JLabel("C001");
     private final JTextField nameField = GuiTheme.textField(14);
     private final JPasswordField pwField = GuiTheme.passwordField(14);
+    private final JCheckBox showPw = new JCheckBox("Show password");
     private final JTextField phoneField = GuiTheme.textField(14);
     private final JLabel errorLabel = new JLabel(" ", JLabel.CENTER);
 
@@ -41,30 +41,37 @@ public class GuiRegisterPanel extends JPanel {
         title.setAlignmentX(CENTER_ALIGNMENT);
         add(Box.createVerticalStrut(20));
         add(title);
-        add(Box.createVerticalStrut(4));
-        JLabel sub = GuiTheme.hint("Caregivers set up medicines and monitor patients");
-        sub.setAlignmentX(CENTER_ALIGNMENT);
-        add(sub);
-        add(Box.createVerticalStrut(14));
+        add(Box.createVerticalStrut(16));
 
-        JPanel card = GuiTheme.card(420, 290);
+        JPanel card = GuiTheme.card(420, 280);
         card.setLayout(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(5, 6, 5, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        gbc.gridx = 0; gbc.gridy = 0; card.add(GuiTheme.label("Id (e.g. C002)"), gbc);
-        gbc.gridx = 1; gbc.gridy = 0; card.add(idField, gbc);
+        idLabel.setFont(GuiTheme.BODY_FONT);
+        idLabel.setForeground(GuiTheme.TEXT_DARK);
+        gbc.gridx = 0; gbc.gridy = 0; card.add(GuiTheme.label("Your id (auto-generated)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 0; card.add(idLabel, gbc);
         gbc.gridx = 0; gbc.gridy = 1; card.add(GuiTheme.label("Full name"), gbc);
         gbc.gridx = 1; gbc.gridy = 1; card.add(nameField, gbc);
         gbc.gridx = 0; gbc.gridy = 2; card.add(GuiTheme.label("Password (min 4 chars)"), gbc);
         gbc.gridx = 1; gbc.gridy = 2; card.add(pwField, gbc);
-        gbc.gridx = 0; gbc.gridy = 3; card.add(GuiTheme.label("Phone (e.g. 012-3456789)"), gbc);
-        gbc.gridx = 1; gbc.gridy = 3; card.add(phoneField, gbc);
+
+        showPw.setFont(GuiTheme.SMALL_FONT);
+        showPw.setOpaque(false);
+        showPw.setForeground(GuiTheme.TEXT_MUTED);
+        showPw.addActionListener(e -> {
+            pwField.setEchoChar(showPw.isSelected() ? (char) 0 : '*');
+        });
+        gbc.gridx = 1; gbc.gridy = 3; card.add(showPw, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 4; card.add(GuiTheme.label("Phone (e.g. 012-3456789)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 4; card.add(phoneField, gbc);
 
         errorLabel.setFont(GuiTheme.SMALL_FONT);
         errorLabel.setForeground(GuiTheme.ERROR);
-        gbc.gridx = 0; gbc.gridy = 4; gbc.gridwidth = 2;
+        gbc.gridx = 0; gbc.gridy = 5; gbc.gridwidth = 2;
         card.add(errorLabel, gbc);
         add(card);
 
@@ -73,7 +80,7 @@ public class GuiRegisterPanel extends JPanel {
         JPanel buttons = new JPanel();
         buttons.setOpaque(false);
         JButton register = GuiTheme.primaryButton("Create account");
-        register.setPreferredSize(new Dimension(200, 42));
+        register.setPreferredSize(new Dimension(200, 38));
         register.addActionListener(e -> doRegister());
         JButton back = GuiTheme.secondaryButton("Back");
         back.addActionListener(e -> app.showScreen(GuiMain.WELCOME));
@@ -85,18 +92,48 @@ public class GuiRegisterPanel extends JPanel {
         add(Box.createVerticalGlue());
     }
 
-    /** Validates with the existing InputHelper rules, then calls controller.addCaregiver. */
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        clearForm();
+    }
+
+    /** Next free caregiver id: P/C numbering already used in the controller. */
+    private String nextCaregiverId() {
+        for (int n = 1; n <= 999; n++) {
+            String candidate = String.format("C%03d", n);
+            if (app.getController().findPatient(candidate) == null
+                    && app.getController().findCaregiver(candidate) == null) {
+                return candidate;
+            }
+        }
+        return null;   // practically unreachable (999 ids)
+    }
+
+    /** Next free patient id, used by the caregiver dashboard's register dialog. */
+    static String nextPatientId(PillBoxController controller) {
+        for (int n = 1; n <= 999; n++) {
+            String candidate = String.format("P%03d", n);
+            if (controller.findPatient(candidate) == null
+                    && controller.findCaregiver(candidate) == null) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /** Validates with the existing InputHelper rules, then adds + persists. */
     private void doRegister() {
-        String id = idField.getText().trim().toUpperCase();
+        String id = nextCaregiverId();
+        if (id == null) {
+            showError("No free caregiver ids left.");
+            return;
+        }
         String name = nameField.getText().trim();
         String pw = new String(pwField.getPassword());
         String phone = phoneField.getText().trim();
 
-        // Same validation sequence as the console version, using the same helpers.
-        if (!InputHelper.isValidId(id)) {
-            showError("Id must be 3-10 letters/digits, e.g. C002.");
-            return;
-        }
+        // Same validation helpers as the console version - no duplicated rules.
         if (!InputHelper.isValidName(name)) {
             showError("Name cannot be empty and must not contain '|'.");
             return;
@@ -110,15 +147,20 @@ public class GuiRegisterPanel extends JPanel {
             return;
         }
         if (app.getController().findPatient(id) != null || app.getController().findCaregiver(id) != null) {
-            showError("Id " + id + " is already used.");
+            showError("Id " + id + " is already used.");   // safety net; generator skips used ids
             return;
         }
 
         Caregiver c = new Caregiver(id, name, pw, phone);
         if (app.getController().addCaregiver(c)) {
+            // Persist IMMEDIATELY through the existing FileManager mechanism so
+            // the account survives even if the app is killed without a normal
+            // window close (this was the persistence bug).
+            app.getController().saveAll();
             clearForm();
             JOptionPane.showMessageDialog(this,
-                    "Caregiver account " + id + " created.\nYou can now log in.",
+                    "Caregiver account created.\n\nYour id: " + id
+                    + "\n(Use it with your password to log in.)",
                     "Registration successful", JOptionPane.INFORMATION_MESSAGE);
             app.showScreen(GuiMain.LOGIN);
         } else {
@@ -131,16 +173,13 @@ public class GuiRegisterPanel extends JPanel {
     }
 
     private void clearForm() {
-        idField.setText("");
+        String next = nextCaregiverId();
+        idLabel.setText(next == null ? "-" : next);
         nameField.setText("");
         pwField.setText("");
+        showPw.setSelected(false);
+        pwField.setEchoChar('*');
         phoneField.setText("");
         errorLabel.setText(" ");
-    }
-
-    @Override
-    public void addNotify() {
-        super.addNotify();
-        clearForm();
     }
 }
