@@ -17,10 +17,21 @@ public class AlertManager {
     /** Alert log path (public so FileManager's data reset can clear it too). */
     public static final String ALERT_FILE = "logs/caregiver_alerts.txt";
 
-    /** Saves the alert to the alert file and returns the text to show. */
+    /** Saves the alert to the alert file and returns the text to show.
+     *  Timestamp: real system time (use only for audit-style app activity). */
     public String sendAlert(Caregiver c, String message) {
-        String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
-        String line = time + "|" + c.getId() + "|" + message.replace("|", " ");
+        return sendAlert(c, message,
+                LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+    }
+
+    /**
+     * Saves the alert with the GIVEN timestamp. Medication-event alerts
+     * (missed dose, low stock, emergency press) pass the SIMULATED date and
+     * time from PillBoxController, so the alert log matches the pill box's
+     * clock instead of the computer's clock.
+     */
+    public String sendAlert(Caregiver c, String message, String timestamp) {
+        String line = timestamp + "|" + c.getId() + "|" + message.replace("|", " ");
         new File("logs").mkdirs();
         boolean saved = true;
         try (FileWriter fw = new FileWriter(ALERT_FILE, true)) {
@@ -35,14 +46,15 @@ public class AlertManager {
         return "[SIMULATED ALERT to " + c.getName() + " " + c.getPhone() + "] " + message + suffix;
     }
 
-    /** Alert for a dose the patient did not take. Returns the alert text. */
-    public String missedDoseAlert(Caregiver c, Patient p, Medication m) {
-        return sendAlert(c, p.getName() + " missed " + m.getName() + " at " + m.getTime() + ".");
+    /** Alert for a dose the patient did not take, stamped with simulated time. */
+    public String missedDoseAlert(Caregiver c, Patient p, Medication m, String simTimestamp) {
+        return sendAlert(c, p.getName() + " missed " + m.getName() + " at " + m.getTime() + ".",
+                simTimestamp);
     }
 
-    /** Alert when stock drops below the limit. Returns the alert text. */
-    public String lowStockAlert(Caregiver c, Patient p, Medication m) {
+    /** Low-stock alert, stamped with simulated time. */
+    public String lowStockAlert(Caregiver c, Patient p, Medication m, String simTimestamp) {
         return sendAlert(c, "Low stock: " + p.getName() + " has only " + m.getStock()
-                + " pills of " + m.getName() + " left.");
+                + " pills of " + m.getName() + " left.", simTimestamp);
     }
 }

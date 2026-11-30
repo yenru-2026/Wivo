@@ -7,12 +7,12 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
-import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 
 /**
@@ -33,7 +33,10 @@ public class GuiReportsPanel extends JPanel {
     private Caregiver caregiver;
 
     private final JLabel headerLabel = new JLabel();
-    private final JTextField patientIdField = GuiTheme.textField(12);
+    /** Dropdown of this caregiver's linked patients ("P001 - Ali"); parallel
+     *  array holds the real ids passed to the controller. */
+    private final JComboBox<String> patientBox = new JComboBox<>();
+    private String[] patientIds = new String[0];
     private final JTextArea contentArea = new JTextArea(14, 36);
     private final JLabel statusLabel = new JLabel(" ", JLabel.CENTER);
     private final JButton reportButton = GuiTheme.primaryButton("Generate weekly report");
@@ -55,14 +58,17 @@ public class GuiReportsPanel extends JPanel {
         add(sub);
         add(Box.createVerticalStrut(12));
 
-        // ---- patient id selector card ----
+        // ---- patient selector card ----
         JPanel selectorCard = GuiTheme.card(470, 90);
         selectorCard.setLayout(new BoxLayout(selectorCard, BoxLayout.Y_AXIS));
+        patientBox.setFont(GuiTheme.BODY_FONT);
+        patientBox.setBackground(GuiTheme.CARD);
+        patientBox.setForeground(GuiTheme.TEXT_DARK);
         JPanel selectorRow = new JPanel();
         selectorRow.setOpaque(false);
-        selectorRow.add(GuiTheme.label("Patient id:"));
+        selectorRow.add(GuiTheme.label("Patient:"));
         selectorRow.add(Box.createHorizontalStrut(8));
-        selectorRow.add(patientIdField);
+        selectorRow.add(patientBox);
         selectorCard.add(selectorRow);
 
         statusLabel.setFont(GuiTheme.SMALL_FONT);
@@ -118,12 +124,27 @@ public class GuiReportsPanel extends JPanel {
         }
     }
 
-    /** Called by the caregiver screen when it opens the reports view. */
+    /** Called by the caregiver screen when it opens the reports view.
+     *  Rebuilds the patient dropdown from the backend, so newly registered
+     *  patients appear without restarting. */
     public void openFor(Caregiver c) {
         this.caregiver = c;
         headerLabel.setText("Reports & AI - caregiver: " + c.getName());
         contentArea.setText("");
         statusLabel.setText(" ");
+
+        patientBox.removeAllItems();
+        patientIds = new String[c.getPatientCount()];
+        for (int i = 0; i < c.getPatientCount(); i++) {
+            String pid = c.getPatientId(i);
+            Patient p = app.getController().findPatient(pid);
+            String pname = (p == null) ? pid : p.getName();
+            patientIds[i] = pid;
+            patientBox.addItem(pid + " - " + pname);
+        }
+        if (patientBox.getItemCount() == 0) {
+            patientBox.addItem("(no patients registered)");
+        }
     }
 
     /**
@@ -136,12 +157,20 @@ public class GuiReportsPanel extends JPanel {
                     "Not logged in", JOptionPane.WARNING_MESSAGE);
             return;
         }
-        final String patientId = patientIdField.getText().trim();
-        if (patientId.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Please enter a patient id (e.g. P001).",
-                    "Patient id required", JOptionPane.WARNING_MESSAGE);
+        if (caregiver.getPatientCount() == 0) {
+            JOptionPane.showMessageDialog(this,
+                    "You have no registered patients yet.\nRegister a patient first.",
+                    "No patients", JOptionPane.WARNING_MESSAGE);
             return;
         }
+        int selected = patientBox.getSelectedIndex();
+        if (selected < 0 || selected >= patientIds.length) {
+            JOptionPane.showMessageDialog(this, "Please select a patient.",
+                    "Patient required", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        // Real patient id from the dropdown, not typed text.
+        final String patientId = patientIds[selected];
 
         // Fast pre-check on the event thread so invalid ids never spawn a worker.
         if (app.getController().findPatient(patientId) == null
@@ -192,7 +221,7 @@ public class GuiReportsPanel extends JPanel {
     private void setBusy(boolean busy) {
         reportButton.setEnabled(!busy);
         aiButton.setEnabled(!busy);
-        patientIdField.setEnabled(!busy);
+        patientBox.setEnabled(!busy);
         statusLabel.setText(busy ? "Working... (AI/report requests can take a few seconds)" : " ");
     }
 }

@@ -226,7 +226,7 @@ public class PillBoxController {
         } else {
             signal = "*** ALARM (LOUD x3) ***";
         }
-        return "[PILL BOX - " + p.getName() + "] " + signal + " Time to take "
+        return "[PILL BOX - " + p.getName() + "] " + signal + "\n Time to take "
                 + m.getName() + " " + m.getDose() + " (compartment " + currentDay + " open)";
     }
 
@@ -283,7 +283,8 @@ public class PillBoxController {
                             .append(med.getName()).append(" (").append(med.getTime()).append(")\n");
                     Caregiver c = findCaregiver(p.getCaregiverId());
                     if (c != null) {
-                        sb.append(alerts.missedDoseAlert(c, p, med)).append("\n");
+                        sb.append(alerts.missedDoseAlert(c, p, med,
+                            getSimulatedDate() + " " + currentTime)).append("\n");
                     }
                 }
             }
@@ -318,6 +319,29 @@ public class PillBoxController {
         return sb.toString().trim();
     }
 
+    /** Status recorded in the log for this patient's dose (TAKEN, SKIPPED,
+     *  MISSED), or null when the dose has no record yet. */
+    private String loggedStatus(String patientId, String medName, String date, String time) {
+        for (int i = 0; i < logCount; i++) {
+            DoseLog l = logs[i];
+            if (l.getPatientId().equals(patientId)
+                    && l.getMedName().equals(medName)
+                    && l.getDate().equals(date)
+                    && l.getTime().equals(time)) {
+                return l.getStatus();
+            }
+        }
+        return null;
+    }
+
+    /** Message used by confirmDose/skipDose when a dose was already processed:
+     *  says WHICH status the dose already has, so TAKEN can never become
+     *  SKIPPED (or vice versa) and the patient understands why. */
+    private String alreadyProcessedMessage(String medName, String time, String existing) {
+        return "The " + medName + " dose at " + time + " is already recorded as "
+                + existing + " today and cannot be changed.";
+    }
+
     /**
      * Records a dose as TAKEN, reduces stock and checks low stock.
      * Throws MedicationNotFoundException if the id is unknown, OutOfStockException
@@ -334,9 +358,9 @@ public class PillBoxController {
                 throw new InvalidInputException(med.getName() + " is not scheduled on " + currentDay + ".");
             }
             String date = getSimulatedDate();
-            if (hasLog(p.getId(), med.getName(), date, med.getTime())) {
-                throw new InvalidInputException("The " + med.getName()
-                        + " dose at " + med.getTime() + " was already recorded today.");
+            String existing = loggedStatus(p.getId(), med.getName(), date, med.getTime());
+            if (existing != null) {
+                throw new InvalidInputException(alreadyProcessedMessage(med.getName(), med.getTime(), existing));
             }
             if (!AlarmSchedule.isDueAt(med.getTime(), AlarmSchedule.toMinutes(currentTime))) {
                 throw new InvalidInputException("The dose time " + med.getTime()
@@ -357,7 +381,8 @@ public class PillBoxController {
             if (med.isLowStock()) {
                 Caregiver c = findCaregiver(p.getCaregiverId());
                 if (c != null) {
-                    result = result + "\n" + alerts.lowStockAlert(c, p, med);
+                    result = result + "\n" + alerts.lowStockAlert(c, p, med,
+                            getSimulatedDate() + " " + currentTime);
                 }
             }
             return result;
@@ -380,9 +405,9 @@ public class PillBoxController {
                 throw new InvalidInputException(med.getName() + " is not scheduled on " + currentDay + ".");
             }
             String date = getSimulatedDate();
-            if (hasLog(p.getId(), med.getName(), date, med.getTime())) {
-                throw new InvalidInputException("The " + med.getName()
-                        + " dose at " + med.getTime() + " was already recorded today.");
+            String existing = loggedStatus(p.getId(), med.getName(), date, med.getTime());
+            if (existing != null) {
+                throw new InvalidInputException(alreadyProcessedMessage(med.getName(), med.getTime(), existing));
             }
             if (!AlarmSchedule.isDueAt(med.getTime(), AlarmSchedule.toMinutes(currentTime))) {
                 throw new InvalidInputException("The dose time " + med.getTime()
@@ -405,6 +430,46 @@ public class PillBoxController {
     public Medication[] getDueMedications(Patient p) {
         schedule.rebuild(p);
         return schedule.checkDue(currentDay, currentTime);
+    }
+
+    /**
+     * Returns the medicines scheduled for one patient on the current
+     * simulated day (all dose times, not just the ones due now). Read-only;
+     * the GUI uses it for the Medication Status list.
+     */
+    public Medication[] getTodayMedications(Patient p) {
+        schedule.rebuild(p);
+        Compartment c = schedule.getCompartment(currentDay);
+        Medication[] result = new Medication[c.getMedCount()];
+        for (int i = 0; i < c.getMedCount(); i++) {
+            result[i] = c.getMedication(i);
+        }
+        return result;
+    }
+
+    /**
+     * Status of ONE scheduled dose for the simulated day: "TAKEN", "SKIPPED"
+     * or "MISSED" if a dose log exists for this patient/medicine/date/time;
+     * otherwise "MISSED" when the confirmation window has passed without any
+     * record, and "DUE" while the dose is still waiting (before or during
+     * its window). Read-only - no records are created here; the missed log
+     * itself is still only written by markMissedDoses().
+     */
+    public String getDoseStatus(Patient p, Medication m) {
+        String date = getSimulatedDate();
+        for (int i = 0; i < logCount; i++) {
+            DoseLog l = logs[i];
+            if (l.getPatientId().equals(p.getId())
+                    && l.getMedName().equals(m.getName())
+                    && l.getDate().equals(date)
+                    && l.getTime().equals(m.getTime())) {
+                return l.getStatus();
+            }
+        }
+        if (AlarmSchedule.isPastWindow(m.getTime(), AlarmSchedule.toMinutes(currentTime))) {
+            return "MISSED";
+        }
+        return "DUE";
     }
 
     /** Returns this patient's dose history as text. */
@@ -449,7 +514,8 @@ public class PillBoxController {
         if (c == null) {
             throw new InvalidInputException("No caregiver linked to this patient.");
         }
-        return alerts.sendAlert(c, "EMERGENCY: " + p.getName() + " pressed the emergency button.");
+        return alerts.sendAlert(c, "EMERGENCY: " + p.getName() + " pressed the emergency button.",
+                getSimulatedDate() + " " + currentTime);
     }
 
     // ---------- caregiver features ----------

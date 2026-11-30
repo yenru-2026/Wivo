@@ -29,12 +29,20 @@ public class GuiMain {
     public static final String PATIENT = "PATIENT";
     public static final String CAREGIVER = "CAREGIVER";
     public static final String REPORTS = "REPORTS";
+    public static final String SIMTIME = "SIMTIME";
+    public static final String STOCK = "STOCK";
+    public static final String ALERTS = "ALERTS";
+    public static final String LOGS = "LOGS";
 
-    /** The role screens + shared result page, created once and shared. */
+    /** The role screens + shared result/sim-time/stock/alerts/logs pages. */
     private final GuiPatientPanel patientPanel = new GuiPatientPanel(this);
     private final GuiCaregiverPanel caregiverPanel = new GuiCaregiverPanel(this);
     private final GuiReportsPanel reportsPanel = new GuiReportsPanel(this);
     private final GuiResultPanel resultPanel = new GuiResultPanel(this);
+    private final GuiSimTimePanel simTimePanel = new GuiSimTimePanel(this);
+    private final GuiStockPanel stockPanel = new GuiStockPanel(this);
+    private final GuiAlertsPanel alertsPanel = new GuiAlertsPanel(this);
+    private final GuiLogsPanel logsPanel = new GuiLogsPanel(this);
 
     private final PillBoxController controller = new PillBoxController();
     private final CardLayout cards = new CardLayout();
@@ -83,6 +91,10 @@ public class GuiMain {
         screenHolder.add(caregiverPanel, CAREGIVER);
         screenHolder.add(reportsPanel, REPORTS);
         screenHolder.add(resultPanel, RESULT);
+        screenHolder.add(simTimePanel, SIMTIME);
+        screenHolder.add(stockPanel, STOCK);
+        screenHolder.add(alertsPanel, ALERTS);
+        screenHolder.add(logsPanel, LOGS);
 
         // Wrap the cards in a scroll pane: at small window sizes the screens
         // scroll vertically (and horizontally only when truly necessary)
@@ -122,6 +134,17 @@ public class GuiMain {
     public void showScreen(String name) {
         cards.show(screenHolder, name);
         refreshClock();
+        // The patient dashboard's Medication Status depends on the simulated
+        // clock; refresh it whenever the dashboard is shown (covers time
+        // changes, missed-dose simulations and account switches).
+        if (PATIENT.equals(name)) {
+            patientPanel.refreshStatus();
+        }
+        // The Simulated Time Setting screen shows the live clock; refresh it
+        // whenever it is opened.
+        if (SIMTIME.equals(name)) {
+            simTimePanel.refresh();
+        }
     }
 
     /** Members 2-4 call this to plug their panels into the same window. */
@@ -153,6 +176,32 @@ public class GuiMain {
     public void openReportsFor(Caregiver c) {
         reportsPanel.openFor(c);
         showScreen(REPORTS);
+    }
+
+    /**
+     * Opens the medicine stock table screen for a caregiver. Called by the
+     * caregiver dashboard; the panel refreshes its rows from the backend.
+     */
+    public void openStockFor(Caregiver c) {
+        stockPanel.openFor(c);
+        showScreen(STOCK);
+    }
+
+    /** Rebuilds the stock table rows from the backend (after add-medicine etc.). */
+    public void refreshStockTable() {
+        stockPanel.refreshTable();
+    }
+
+    /** Opens the alerts table screen for a caregiver. */
+    public void openAlertsFor(Caregiver c) {
+        alertsPanel.openFor(c);
+        showScreen(ALERTS);
+    }
+
+    /** Opens the dose log table screen for a caregiver. */
+    public void openLogsFor(Caregiver c) {
+        logsPanel.openFor(c);
+        showScreen(LOGS);
     }
 
     /**

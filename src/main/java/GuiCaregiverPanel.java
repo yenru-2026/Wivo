@@ -53,14 +53,10 @@ public class GuiCaregiverPanel extends JPanel {
         card.setLayout(new java.awt.GridLayout(0, 2, 10, 10));
         card.add(action("Register patient", e -> registerPatientDialog()));
         card.add(action("Add medicine", e -> addMedicineDialog()));
-        card.add(action("Medicine stock", e -> showResult("Medicine stock",
-                app.getController().getStockText(caregiver))));
-        card.add(action("Alerts", e -> showResult("Caregiver alerts",
-                app.getController().getAlertsText(caregiver))));
-        card.add(action("Dose log", e -> showResult("Dose log",
-                app.getController().getDoseLogText(caregiver))));
+        card.add(action("Medicine stock", e -> openStock()));
+        card.add(action("Alerts", e -> openAlerts()));
+        card.add(action("Dose log", e -> openLogs()));
         card.add(action("Weekly report & AI", e -> openReports()));
-        card.add(action("Simulated time", e -> timeDialog()));
         card.add(action("Simulate missed doses", e -> missedDoses()));
         add(card);
 
@@ -97,59 +93,29 @@ public class GuiCaregiverPanel extends JPanel {
         }
     }
 
-    // ---------- simulated time functions (moved here from the clock screen) ----------
-
-    /** Dialog to set the simulated day and time; shows alarms that become due. */
-    private void timeDialog() {
-        JComboBox<String> dayBox = new JComboBox<>(AlarmSchedule.DAYS);
-        dayBox.setFont(GuiTheme.BODY_FONT);
-        // 15-minute steps for the time dropdown (fine enough for dose windows).
-        String[] times = new String[97];
-        int t = 0;
-        for (int h = 0; h < 24; h++) {
-            for (int m = 0; m < 60 && t < 96; m += 15) {
-                times[t++] = String.format("%02d:%02d", h, m);
-            }
-        }
-        times[96] = "23:59";
-        JComboBox<String> timeBox = new JComboBox<>(times);
-        timeBox.setFont(GuiTheme.BODY_FONT);
-        dayBox.setSelectedItem(app.getController().getCurrentDay());
-        timeBox.setSelectedItem(app.getController().getCurrentTime());
-
-        JPanel form = new JPanel(new GridBagLayout());
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(6, 6, 6, 6);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.gridx = 0; gbc.gridy = 0; form.add(GuiTheme.label("Day"), gbc);
-        gbc.gridx = 1; gbc.gridy = 0; form.add(dayBox, gbc);
-        gbc.gridx = 0; gbc.gridy = 1; form.add(GuiTheme.label("Time"), gbc);
-        gbc.gridx = 1; gbc.gridy = 1; form.add(timeBox, gbc);
-        JLabel current = GuiTheme.hint("Current simulated time: "
-                + app.getController().getCurrentDay() + " " + app.getController().getCurrentTime());
-        gbc.gridx = 0; gbc.gridy = 2; gbc.gridwidth = 2;
-        form.add(current, gbc);
-
-        int ok = JOptionPane.showConfirmDialog(this, form, "Set simulated day & time",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (ok != JOptionPane.OK_OPTION) return;
-
-        try {
-            String day = (String) dayBox.getSelectedItem();
-            String time = (String) timeBox.getSelectedItem();
-            app.getController().setSimulatedTime(day, time);
-            app.refreshClock();
-            String alarms = app.getController().getDueAlarmText();
-            if (alarms == null || alarms.isEmpty()) {
-                infoDialog("Simulated time",
-                        "Time set to " + day + " " + time + ".\nNo dose is due right now.");
-            } else {
-                app.showResult("Alarms due", alarms, GuiMain.CAREGIVER);
-            }
-        } catch (InvalidInputException e) {
-            errorDialog("Simulated time", e.getMessage());
+    /** Opens the medicine stock table screen for the logged-in caregiver. */
+    private void openStock() {
+        if (caregiver != null) {
+            app.openStockFor(caregiver);
         }
     }
+
+    /** Opens the alerts table screen for the logged-in caregiver. */
+    private void openAlerts() {
+        if (caregiver != null) {
+            app.openAlertsFor(caregiver);
+        }
+    }
+
+    /** Opens the dose log table screen for the logged-in caregiver. */
+    private void openLogs() {
+        if (caregiver != null) {
+            app.openLogsFor(caregiver);
+        }
+    }
+
+    // ---------- missed-dose simulation (time setting lives on the Welcome
+    //            page's Simulation Settings section now) ----------
 
     /** Runs the missed-dose simulation and shows the result on the result page. */
     private void missedDoses() {
@@ -316,6 +282,8 @@ public class GuiCaregiverPanel extends JPanel {
                     stockValue, remarks.getText().trim());
             JOptionPane.showMessageDialog(this, result, "Medicine added",
                     JOptionPane.INFORMATION_MESSAGE);
+            // Keep the medicine stock table up to date (visible or not).
+            app.refreshStockTable();
         } catch (PillBoxException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Could not add medicine",
                     JOptionPane.ERROR_MESSAGE);

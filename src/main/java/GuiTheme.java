@@ -230,6 +230,14 @@ public final class GuiTheme {
         return l;
     }
 
+    /** Smaller section header, e.g. "Medication Status" above a list. */
+    public static JLabel header(String text) {
+        JLabel l = new JLabel(text);
+        l.setFont(HEADER_FONT);
+        l.setForeground(TEXT_DARK);
+        return l;
+    }
+
     /** Field caption label. */
     public static JLabel label(String text) {
         JLabel l = new JLabel(text);
