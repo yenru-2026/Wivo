@@ -1,18 +1,16 @@
-import java.awt.BorderLayout;
-import java.awt.Dimension;
-import java.awt.GridLayout;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
-import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 /**
  * Welcome / start screen (GUI phase, Member 1).
- * Four entry points mirroring the console start menu:
- *   Login, Register account, Set simulated day & time, Missed-dose simulation.
- * Pure navigation - it only switches cards in GuiMain; all logic lives in
- * the backend controllers reached from the other screens.
+ * Entry points: login (patient or caregiver), caregiver registration, and
+ * the Simulated Time Setting screen (a testing feature for the assignment,
+ * usable without logging in - opens as its own screen).
+ * Pure navigation - it only switches cards in GuiMain.
  */
 public class GuiWelcomePanel extends JPanel {
 
@@ -20,54 +18,38 @@ public class GuiWelcomePanel extends JPanel {
 
     public GuiWelcomePanel(GuiMain app) {
         this.app = app;
-        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setOpaque(false);
 
-        // ---- heading block ----
+        // ---- column: heading + button group, centred both ways ----
+        setLayout(new GridBagLayout());
+
+        JPanel column = new JPanel();
+        column.setOpaque(false);
+        column.setLayout(new BoxLayout(column, BoxLayout.Y_AXIS));
+
         JLabel hello = GuiTheme.title("Welcome to your Smart Pill Box");
         hello.setAlignmentX(CENTER_ALIGNMENT);
-        JLabel sub = GuiTheme.hint("Helping you take the right medicine, at the right time.");
-        sub.setAlignmentX(CENTER_ALIGNMENT);
-        add(Box.createVerticalStrut(28));
-        add(hello);
-        add(Box.createVerticalStrut(6));
-        add(sub);
-        add(Box.createVerticalStrut(26));
+        column.add(hello);
+        column.add(Box.createVerticalStrut(24));
 
-        // ---- action card ----
-        JPanel card = GuiTheme.card(420, 320);
-        card.setLayout(new GridLayout(4, 1, 0, 14));
-        card.add(menuButton("Log in", GuiMain.LOGIN, "Sign in as a patient or caregiver"));
-        card.add(menuButton("Register caregiver account", GuiMain.REGISTER, "Create a new caregiver account"));
-        card.add(menuButton("Set simulated day & time", GuiMain.CLOCK, "Move the simulated clock of the pill box"));
-        card.add(menuButton("Simulate missed doses", GuiMain.CLOCK, "Mark today's unconfirmed doses as MISSED"));
-        add(card);
+        column.add(GuiTheme.menuButton("Log in", e -> app.showScreen(GuiMain.LOGIN)));
+        column.add(Box.createVerticalStrut(12));
+        column.add(GuiTheme.menuButton("Register caregiver account",
+                e -> app.showScreen(GuiMain.REGISTER)));
 
-        add(Box.createVerticalGlue());
+        // Testing feature, below the main navigation choices.
+        column.add(Box.createVerticalStrut(12));
+        column.add(GuiTheme.menuButton("Simulated Time Setting",
+                e -> app.showScreen(GuiMain.SIMTIME)));
 
-        // ---- footer ----
+        column.add(Box.createVerticalStrut(18));
         JLabel foot = GuiTheme.hint("Demo accounts: P001/1234 (patient) or C001/1234 (caregiver)");
         foot.setAlignmentX(CENTER_ALIGNMENT);
-        add(foot);
-        add(Box.createVerticalStrut(10));
-    }
+        column.add(foot);
 
-    /** One big menu row: main button + one-line description underneath. */
-    private JPanel menuButton(String text, final String target, String description) {
-        JButton b = GuiTheme.primaryButton(text);
-        b.setPreferredSize(new Dimension(360, 44));
-        b.setMaximumSize(new Dimension(400, 44));
-        b.addActionListener(e -> app.showScreen(target));
-        b.setAlignmentX(CENTER_ALIGNMENT);
-
-        JLabel d = GuiTheme.hint(description);
-        d.setAlignmentX(CENTER_ALIGNMENT);
-
-        JPanel row = new JPanel();
-        row.setLayout(new BoxLayout(row, BoxLayout.Y_AXIS));
-        row.setOpaque(false);
-        row.add(b);
-        row.add(d);
-        return row;
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridx = 0; gbc.gridy = 0;
+        gbc.anchor = GridBagConstraints.CENTER;
+        add(column, gbc);
     }
 }

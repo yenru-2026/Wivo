@@ -8,9 +8,11 @@ import java.util.Scanner;
  * Owner: Member 3 (Data, files and alerts).
  *
  * File formats (one record per line, fields separated by '|'):
- *   data/users.txt       id|name|password|role|alarmMode      (5th field is the
+ *   data/users.txt       id|name|username|password|role|alarmMode   (6th field is the
  *                       alarm mode for patients; the phone number for caregivers,
  *                       or "-" if unknown - old files stay readable)
+ *                       OLDER 5-field lines (id|name|password|role|alarmMode) are
+ *                       still loaded: the username then defaults to the system id.
  *   data/caregivers.txt  caregiverId|patientId|phone
  *   data/medicines.txt   medicineId|patientId|name|dose|time|days|stock|remarks
  *   data/dose_log.txt    patientId|medicine|date|time|status
@@ -21,12 +23,16 @@ public class FileManager {
     public static final String CAREGIVERS_FILE = "data/caregivers.txt";
     public static final String MEDICINES_FILE = "data/medicines.txt";
     public static final String DOSE_LOG_FILE = "data/dose_log.txt";
+    /** One line: day|time (e.g. MON|08:15). Written when the simulated clock changes. */
+    public static final String SETTINGS_FILE = "data/settings.txt";
+    /** Marker file: exists once the app has run before, so demo accounts are
+     *  created only on a TRUE first run - never after a data reset. */
+    public static final String DEMO_FLAG_FILE = "data/demo.txt";
 
     /**
-     * TODO (Member 3): read the four data files and fill the controller's arrays
-     * using controller.addPatient(...), addCaregiver(...), addLog(...).
+     * Reads the four data files and fills the controller's arrays using
+     * controller.addPatient(...), addCaregiver(...), addLog(...).
      * If a file does not exist yet, just skip it (first run).
-     * Hint: use Medication.fromLine and DoseLog.fromLine, and Patient.addMedication.
      */
     public void loadAll(PillBoxController controller) {
         // TODO
@@ -36,13 +42,33 @@ public class FileManager {
             try (Scanner sc = new Scanner(f1)) {
                 while (sc.hasNextLine()) {
                     String[] p = sc.nextLine().split("\\|", -1);
-                    if (p.length < 5) continue;
-                    if (p[3].equals("PATIENT")) {
-                        controller.addPatient(new Patient(p[0], p[1], p[2], p[4]));
-                    } else if (p[3].equals("CAREGIVER")) {
-                        // "-" means the phone was saved by an old version of the program
-                        String phone = "-".equals(p[4]) ? "" : p[4];
-                        controller.addCaregiver(new Caregiver(p[0], p[1], p[2], phone));
+                    // New format: id|name|username|password|role|extra (6+ fields).
+                    // Old format:  id|name|password|role|extra    (5 fields) - the
+                    // username then defaults to the id, so old accounts keep working.
+                    if (p.length >= 6) {
+                        if (p[4].equals("PATIENT")) {
+                            controller.addPatient(new Patient(p[0], p[1], p[3], p[5]));
+                        } else if (p[4].equals("CAREGIVER")) {
+                            String phone = "-".equals(p[5]) ? "" : p[5];
+                            controller.addCaregiver(new Caregiver(p[0], p[1], p[3], phone));
+                        } else {
+                            continue;
+                        }
+                        // Set the chosen username (index 2).
+                        User loaded = p[4].equals("PATIENT")
+                                ? controller.findPatient(p[0])
+                                : controller.findCaregiver(p[0]);
+                        if (loaded != null) {
+                            loaded.setUsername(p[2].isEmpty() ? p[0] : p[2]);
+                        }
+                    } else if (p.length == 5) {
+                        // Legacy line: migrate by defaulting the username to the id.
+                        if (p[3].equals("PATIENT")) {
+                            controller.addPatient(new Patient(p[0], p[1], p[2], p[4]));
+                        } else if (p[3].equals("CAREGIVER")) {
+                            String phone = "-".equals(p[4]) ? "" : p[4];
+                            controller.addCaregiver(new Caregiver(p[0], p[1], p[2], phone));
+                        }
                     }
                 }
             } catch (IOException e) {
@@ -109,7 +135,79 @@ public class FileManager {
     }
 
     /**
-     * TODO (Member 3): write all users, caregiver links, medicines and dose logs
+     * Loads the simulated day and time saved by saveSimulatedTime.
+     * Returns {day, time} or null if no settings file exists yet (first run
+     * or the clock was never changed) - the caller then keeps its default.
+     */
+    public String[] loadSimulatedTime() {
+        File f = new File(SETTINGS_FILE);
+        if (!f.exists()) {
+            return null;
+        }
+        try (Scanner sc = new Scanner(f)) {
+            if (sc.hasNextLine()) {
+                String[] p = sc.nextLine().split("\\|", -1);
+                if (p.length >= 2 && !p[0].trim().isEmpty() && !p[1].trim().isEmpty()) {
+                    String[] result = new String[2];
+                    result[0] = p[0].trim();
+                    result[1] = p[1].trim();
+                    return result;
+                }
+            }
+        } catch (IOException e) {
+            System.out.println("Error loading settings.");
+        }
+        return null;
+    }
+
+    /**
+     * Saves the simulated day and time (one line "day|time"). Called whenever
+     * the clock changes and at exit, so the GUI reopens with the last clock.
+     */
+    public void saveSimulatedTime(String day, String time) {
+        new File("data").mkdirs();
+        replaceFile(SETTINGS_FILE, day + "|" + time + System.lineSeparator());
+    }
+
+    /** True once the app has ever created data (first-run marker exists). */
+    public boolean hasRunBefore() {
+        return new File(DEMO_FLAG_FILE).exists();
+    }
+
+    /** Writes the first-run marker so demo accounts are never re-created after a reset. */
+    public void markHasRun() {
+        try {
+            new File("data").mkdirs();
+            new java.io.FileOutputStream(DEMO_FLAG_FILE).close();
+        } catch (IOException e) {
+            System.out.println("Could not write " + DEMO_FLAG_FILE + ".");
+        }
+    }
+
+    /**
+     * Resets ALL application data: the four data files are emptied (the files
+     * themselves are kept), the alert log is emptied, the first-run marker is
+     * created so demo data is NOT re-inserted on the next start, and the
+     * simulated clock file is removed (defaults back to MON 08:00).
+     * Source code, reports and unrelated files are untouched.
+     */
+    public void resetAllData() {
+        new File("data").mkdirs();
+        new File("logs").mkdirs();
+        replaceFile(USERS_FILE, "");
+        replaceFile(CAREGIVERS_FILE, "");
+        replaceFile(MEDICINES_FILE, "");
+        replaceFile(DOSE_LOG_FILE, "");
+        replaceFile(AlertManager.ALERT_FILE, "");
+        File settings = new File(SETTINGS_FILE);
+        if (settings.exists()) {
+            settings.delete();
+        }
+        markHasRun();   // empty must stay empty - no demo data resurrection
+    }
+
+    /**
+     * Writes all users, caregiver links, medicines and dose logs
      * back to the four files in the formats above.
      *
      * Writes each file completely in one go: the new content is built first and
@@ -129,7 +227,8 @@ public class FileManager {
         for (int i = 0; i < controller.getPatientCount(); i++) {
             Patient p = controller.getPatient(i);
             users.append(p.getId()).append("|").append(p.getName()).append("|")
-                    .append(p.getPassword()).append("|PATIENT|").append(p.getAlarmMode())
+                    .append(p.getUsername()).append("|").append(p.getPassword())
+                    .append("|PATIENT|").append(p.getAlarmMode())
                     .append(System.lineSeparator());
 
             for (int j = 0; j < p.getMedCount(); j++) {
@@ -141,7 +240,8 @@ public class FileManager {
         for (int i = 0; i < controller.getCaregiverCount(); i++) {
             Caregiver c = controller.getCaregiver(i);
             users.append(c.getId()).append("|").append(c.getName()).append("|")
-                    .append(c.getPassword()).append("|CAREGIVER|").append(c.getPhone())
+                    .append(c.getUsername()).append("|").append(c.getPassword())
+                    .append("|CAREGIVER|").append(c.getPhone())
                     .append(System.lineSeparator());
 
             for (int j = 0; j < c.getPatientCount(); j++) {

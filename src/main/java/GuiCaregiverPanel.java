@@ -1,29 +1,24 @@
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
-import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
+import javax.swing.JPasswordField;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
 import javax.swing.JTextField;
 
 /**
  * Caregiver dashboard (GUI phase, Member 3).
  *
- * Shows after login when the User is a Caregiver. Every feature calls an
- * existing controller method; validation happens in the backend and comes
- * back as InvalidInputException, which this screen shows as error dialogs:
- *   registerPatient, addMedicine, getStockText, getAlertsText, getDoseLogText.
- * Weekly report / AI summary buttons jump to M4's screen (GuiReportsPanel).
+ * A clean MENU of caregiver actions; text results are shown on the shared
+ * GuiResultPanel. Every feature calls an existing controller method:
+ *   registerPatient, addMedicine, restockMedicine (via the stock screen),
+ *   getStockText, getAlertsText, getDoseLogText,
+ *   getCurrentDay/Time (shown via the shared status strip).
  */
 public class GuiCaregiverPanel extends JPanel {
 
@@ -31,7 +26,6 @@ public class GuiCaregiverPanel extends JPanel {
     private Caregiver caregiver;
 
     private final JLabel headerLabel = new JLabel();
-    private final JTextArea contentArea = new JTextArea(13, 36);
 
     public GuiCaregiverPanel(GuiMain app) {
         this.app = app;
@@ -43,114 +37,147 @@ public class GuiCaregiverPanel extends JPanel {
         headerLabel.setAlignmentX(CENTER_ALIGNMENT);
         add(Box.createVerticalStrut(14));
         add(headerLabel);
-        add(Box.createVerticalStrut(4));
-        JLabel sub = GuiTheme.hint("Caregiver app - patients, medicines, alerts and logs");
-        sub.setAlignmentX(CENTER_ALIGNMENT);
-        add(sub);
-        add(Box.createVerticalStrut(12));
+        add(Box.createVerticalStrut(16));
 
-        // ---- content card ----
-        JPanel card = GuiTheme.card(470, 300);
-        card.setLayout(new BorderLayout());
-        contentArea.setEditable(false);
-        contentArea.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        contentArea.setBackground(GuiTheme.BACKGROUND);
-        contentArea.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-        contentArea.setLineWrap(true);
-        contentArea.setWrapStyleWord(true);
-        JScrollPane scroll = new JScrollPane(contentArea);
-        scroll.setBorder(BorderFactory.createLineBorder(new Color(0xC9, 0xD4, 0xDE), 1, true));
-        card.add(scroll, BorderLayout.CENTER);
+        // ---- action menu (wrapping grid; results go to their own page) ----
+        JPanel card = GuiTheme.card(460, 300);
+        card.setLayout(new java.awt.GridLayout(0, 2, 10, 10));
+        card.add(action("Register patient", e -> registerPatientDialog()));
+        card.add(action("Add medicine", e -> addMedicineDialog()));
+        card.add(action("Medicine stock", e -> openStock()));
+        card.add(action("Alerts", e -> openAlerts()));
+        card.add(action("Dose log", e -> openLogs()));
+        card.add(action("Weekly report & AI", e -> openReports()));
         add(card);
 
-        add(Box.createVerticalStrut(12));
+        add(Box.createVerticalStrut(14));
 
-        // ---- action rows ----
-        JPanel row1 = buttonRow();
-        row1.add(action("Register patient", e -> registerPatientDialog()));
-        row1.add(action("Add medicine", e -> addMedicineDialog()));
-        add(row1);
-
-        JPanel row2 = buttonRow();
-        row2.add(action("Medicine stock", e -> show(app.getController().getStockText(caregiver))));
-        row2.add(action("Alerts", e -> show(app.getController().getAlertsText(caregiver))));
-        row2.add(action("Dose log", e -> show(app.getController().getDoseLogText(caregiver))));
-        add(row2);
-
-        JPanel row3 = buttonRow();
-        row3.add(action("Weekly report & AI", e -> app.showScreen(GuiMain.REPORTS)));
+        JPanel navRow = new JPanel();
+        navRow.setOpaque(false);
         JButton logout = GuiTheme.secondaryButton("Logout");
         logout.addActionListener(e -> app.showScreen(GuiMain.WELCOME));
-        row3.add(logout);
-        add(row3);
+        navRow.add(logout);
+        add(navRow);
 
         add(Box.createVerticalGlue());
     }
 
-    private JPanel buttonRow() {
-        JPanel p = new JPanel();
-        p.setOpaque(false);
-        p.setLayout(new BoxLayout(p, BoxLayout.X_AXIS));
-        return p;
-    }
-
     private JButton action(String text, java.awt.event.ActionListener l) {
-        JButton b = GuiTheme.primaryButton(text);
-        b.setPreferredSize(new Dimension(150, 38));
-        b.setMaximumSize(new Dimension(160, 38));
-        b.addActionListener(l);
-        return b;
+        return GuiTheme.menuButton(text, l);
     }
 
     /** Called by the login screen right after a successful caregiver login. */
     public void openFor(Caregiver c) {
         this.caregiver = c;
         headerLabel.setText("Caregiver: " + c.getName() + " (" + c.getId() + ")");
-        show("Select an action to view or manage your patients.");
     }
 
-    private void show(String text) {
-        contentArea.setText(text);
-        contentArea.setCaretPosition(0);
+    /** Opens the reports screen for the logged-in caregiver. */
+    private void openReports() {
+        if (caregiver != null) {
+            app.openReportsFor(caregiver);
+        }
+    }
+
+    /** Opens the medicine stock table screen for the logged-in caregiver. */
+    private void openStock() {
+        if (caregiver != null) {
+            app.openStockFor(caregiver);
+        }
+    }
+
+    /** Opens the alerts table screen for the logged-in caregiver. */
+    private void openAlerts() {
+        if (caregiver != null) {
+            app.openAlertsFor(caregiver);
+        }
+    }
+
+    /** Opens the dose log table screen for the logged-in caregiver. */
+    private void openLogs() {
+        if (caregiver != null) {
+            app.openLogsFor(caregiver);
+        }
     }
 
     // ---------- dialogs: gather input, delegate to controller ----------
 
     /**
-     * Register patient form. Calls controller.registerPatient(c, id, name,
-     * password, alarmMode) - the backend validates everything and throws
-     * InvalidInputException with a friendly message when something is wrong.
+     * Register patient form - the id is auto-generated (next free P00x from
+     * the controller's existing data). Calls controller.registerPatient(...);
+     * the backend validates everything and throws InvalidInputException
+     * with a friendly message when something is wrong.
      */
     private void registerPatientDialog() {
+        String generatedId = GuiRegisterPanel.nextPatientId(app.getController());
+        if (generatedId == null) {
+            errorDialog("Register patient", "No free patient ids left.");
+            return;
+        }
+
         JPanel form = new JPanel(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(5, 6, 5, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        JTextField id = GuiTheme.textField(12);
         JTextField name = GuiTheme.textField(12);
-        JTextField pw = GuiTheme.passwordField(12) instanceof JTextField ? new JTextField(12) : new JTextField(12);
-        JTextField alarmMode = new JTextField("LOUD", 12);
+        JTextField username = GuiTheme.textField(12);
+        JPasswordField pw = GuiTheme.passwordField(12);
+        pw.setEchoChar('*');   // display asterisks, not the look-and-feel default
+        // Dropdown with exactly the three alarm modes the backend accepts
+        // (validated in registerPatient/Patient.setAlarmMode); LOUD is the
+        // default the demo data and the console version use.
+        JComboBox<String> alarmMode = new JComboBox<>(
+                new String[]{"LOUD", "VIBRATE", "BOTH"});
+        alarmMode.setFont(GuiTheme.BODY_FONT);
+        alarmMode.setBackground(GuiTheme.CARD);
+        alarmMode.setForeground(GuiTheme.TEXT_DARK);
 
-        gbc.gridx = 0; gbc.gridy = 0; form.add(GuiTheme.label("New patient id (e.g. P002)"), gbc);
-        gbc.gridx = 1; gbc.gridy = 0; form.add(id, gbc);
+        JLabel idShow = new JLabel(generatedId);
+        idShow.setFont(GuiTheme.BODY_FONT);
+        gbc.gridx = 0; gbc.gridy = 0; form.add(GuiTheme.label("Patient id (auto-generated)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 0; form.add(idShow, gbc);
         gbc.gridx = 0; gbc.gridy = 1; form.add(GuiTheme.label("Patient name"), gbc);
         gbc.gridx = 1; gbc.gridy = 1; form.add(name, gbc);
-        gbc.gridx = 0; gbc.gridy = 2; form.add(GuiTheme.label("Password (min 4 chars)"), gbc);
-        gbc.gridx = 1; gbc.gridy = 2; form.add(pw, gbc);
-        gbc.gridx = 0; gbc.gridy = 3; form.add(GuiTheme.label("Alarm mode (LOUD/VIBRATE/BOTH)"), gbc);
-        gbc.gridx = 1; gbc.gridy = 3; form.add(alarmMode, gbc);
+        gbc.gridx = 0; gbc.gridy = 2; form.add(GuiTheme.label("Username (for login, unique)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 2; form.add(username, gbc);
+        gbc.gridx = 0; gbc.gridy = 3; form.add(GuiTheme.label("Password (min 4 chars)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 3; form.add(pw, gbc);
+        gbc.gridx = 0; gbc.gridy = 4; form.add(GuiTheme.label("Alarm mode"), gbc);
+        gbc.gridx = 1; gbc.gridy = 4; form.add(alarmMode, gbc);
 
         int ok = JOptionPane.showConfirmDialog(this, form,
                 "Register patient", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (ok != JOptionPane.OK_OPTION) return;
 
+        // Username validation (uniqueness + format) before registration.
+        String chosenUsername = username.getText().trim();
+        if (!InputHelper.isValidId(chosenUsername)) {
+            errorDialog("Register patient",
+                    "Username must be 3-10 letters/digits with no spaces or '|'.");
+            return;
+        }
+        if (app.getController().findUserByUsername(chosenUsername) != null) {
+            errorDialog("Register patient",
+                    "Username '" + chosenUsername + "' is already taken. Please choose another.");
+            return;
+        }
+
         try {
-            String result = app.getController().registerPatient(caregiver,
-                    id.getText().trim(), name.getText().trim(),
-                    pw.getText(), alarmMode.getText().trim().toUpperCase());
-            JOptionPane.showMessageDialog(this, result, "Patient registered",
-                    JOptionPane.INFORMATION_MESSAGE);
+            String result = app.getController().registerPatient(caregiver, generatedId,
+                    name.getText().trim(), new String(pw.getPassword()),
+                    (String) alarmMode.getSelectedItem());
+            // Set the chosen username on the newly created patient.
+            Patient newPatient = app.getController().findPatient(generatedId);
+            if (newPatient != null) {
+                newPatient.setUsername(chosenUsername);
+                app.getController().saveAll();   // persist the username immediately
+            }
+            JOptionPane.showMessageDialog(this,
+                    result + "\n\nUsername: " + chosenUsername
+                    + "\nPatient id (for reference): " + generatedId
+                    + "\n(Log in with the username and password.)",
+                    "Patient registered", JOptionPane.INFORMATION_MESSAGE);
         } catch (PillBoxException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Registration failed",
                     JOptionPane.ERROR_MESSAGE);
@@ -158,19 +185,53 @@ public class GuiCaregiverPanel extends JPanel {
     }
 
     /**
-     * Add medicine form. Calls controller.addMedicine(c, patientId, medId, name,
-     * dose, time, days, stock, remarks) - all validation and limits live in the
-     * backend (per-patient + global medicine-id uniqueness, HH:mm and day-list
-     * formats, stock >= 0, list capacity).
+     * Add medicine form. The patient is chosen from a dropdown of this
+     * caregiver's linked patients (P001 - Ali format), and the medicine id is
+     * auto-generated by the backend (controller.nextMedicineId()) with
+     * gap-safe global uniqueness. Calls controller.addMedicine(...); all
+     * other validation and limits (formats, stock, capacity, uniqueness
+     * re-check) still live in the backend.
      */
     private void addMedicineDialog() {
+        // Guard: no linked patients -> nothing to register a medicine for.
+        if (caregiver == null || caregiver.getPatientCount() == 0) {
+            errorDialog("Add medicine",
+                    "You have no registered patients yet.\nRegister a patient first.");
+            return;
+        }
+
+        // Dropdown entries: only this caregiver's linked patients, using the
+        // backend's actual ids and names ("P001 - Ali").
+        String[] patientOptions = new String[caregiver.getPatientCount()];
+        String[] patientIds = new String[caregiver.getPatientCount()];
+        for (int i = 0; i < caregiver.getPatientCount(); i++) {
+            String pid = caregiver.getPatientId(i);
+            Patient p = app.getController().findPatient(pid);
+            String pname = (p == null) ? pid : p.getName();
+            patientIds[i] = pid;
+            patientOptions[i] = pid + " - " + pname;
+        }
+        JComboBox<String> patientBox = new JComboBox<>(patientOptions);
+        patientBox.setFont(GuiTheme.BODY_FONT);
+        patientBox.setBackground(GuiTheme.CARD);
+        patientBox.setForeground(GuiTheme.TEXT_DARK);
+
+        // Auto-generated medicine id (gap-safe, globally unique; re-checked
+        // by the backend before storing).
+        String generatedMedId = app.getController().nextMedicineId();
+        if (generatedMedId == null) {
+            errorDialog("Add medicine", "No free medicine ids left.");
+            return;
+        }
+        JLabel medIdShow = new JLabel(generatedMedId);
+        medIdShow.setFont(GuiTheme.BODY_FONT);
+        medIdShow.setForeground(GuiTheme.TEXT_DARK);
+
         JPanel form = new JPanel(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(4, 6, 4, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        JTextField patientId = GuiTheme.textField(10);
-        JTextField medId = GuiTheme.textField(10);
         JTextField name = GuiTheme.textField(10);
         JTextField dose = GuiTheme.textField(10);
         JTextField time = new JTextField("08:00", 10);
@@ -178,10 +239,10 @@ public class GuiCaregiverPanel extends JPanel {
         JTextField stock = new JTextField("10", 10);
         JTextField remarks = GuiTheme.textField(10);
 
-        gbc.gridx = 0; gbc.gridy = 0; form.add(GuiTheme.label("Patient id"), gbc);
-        gbc.gridx = 1; gbc.gridy = 0; form.add(patientId, gbc);
-        gbc.gridx = 0; gbc.gridy = 1; form.add(GuiTheme.label("Medicine id (e.g. M010)"), gbc);
-        gbc.gridx = 1; gbc.gridy = 1; form.add(medId, gbc);
+        gbc.gridx = 0; gbc.gridy = 0; form.add(GuiTheme.label("Patient"), gbc);
+        gbc.gridx = 1; gbc.gridy = 0; form.add(patientBox, gbc);
+        gbc.gridx = 0; gbc.gridy = 1; form.add(GuiTheme.label("Medicine id (auto-generated)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 1; form.add(medIdShow, gbc);
         gbc.gridx = 0; gbc.gridy = 2; form.add(GuiTheme.label("Medicine name"), gbc);
         gbc.gridx = 1; gbc.gridy = 2; form.add(name, gbc);
         gbc.gridx = 0; gbc.gridy = 3; form.add(GuiTheme.label("Dose (e.g. 500mg)"), gbc);
@@ -199,6 +260,10 @@ public class GuiCaregiverPanel extends JPanel {
                 "Add medicine", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (ok != JOptionPane.OK_OPTION) return;
 
+        // Map the selected dropdown row back to the real patient id.
+        int selected = patientBox.getSelectedIndex();
+        String patientId = patientIds[selected];
+
         int stockValue;
         try {
             stockValue = Integer.parseInt(stock.getText().trim());
@@ -210,15 +275,23 @@ public class GuiCaregiverPanel extends JPanel {
 
         try {
             String result = app.getController().addMedicine(caregiver,
-                    patientId.getText().trim(), medId.getText().trim(),
+                    patientId, generatedMedId,
                     name.getText().trim(), dose.getText().trim(),
                     time.getText().trim(), days.getText().trim(),
                     stockValue, remarks.getText().trim());
             JOptionPane.showMessageDialog(this, result, "Medicine added",
                     JOptionPane.INFORMATION_MESSAGE);
+            // Keep the medicine stock table up to date (visible or not).
+            app.refreshStockTable();
         } catch (PillBoxException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Could not add medicine",
                     JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    // ---------- small helpers ----------
+
+    private void errorDialog(String title, String message) {
+        JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE);
     }
 }

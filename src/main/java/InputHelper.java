@@ -4,6 +4,8 @@ import java.util.Scanner;
  * Safe keyboard input so wrong typing never crashes the program.
  * Owner: Member 2 (Users and menus). Everyone should use this instead of
  * creating their own Scanner.
+ * The static validation helpers (isValid*) are shared by the console menus,
+ * the GUI registration screens and the controller.
  */
 public class InputHelper {
 
@@ -45,15 +47,6 @@ public class InputHelper {
             } catch (NumberFormatException e) {
                 System.out.println("Please enter a number.");
             }
-        }
-    }
-    /** Keeps asking until the user types y/yes or n/no. */
-    public static boolean readYesNo(String prompt) {
-        while (true) {
-            String s = readLine(prompt + " (y/n): ").toLowerCase();
-            if (s.equals("y") || s.equals("yes")) return true;
-            if (s.equals("n") || s.equals("no")) return false;
-            System.out.println("Please type y or n.");
         }
     }
 
