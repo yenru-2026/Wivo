@@ -1,13 +1,7 @@
-import java.awt.BorderLayout;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
-import java.awt.RenderingHints;
-import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -91,43 +85,6 @@ public class GuiLoginPanel extends JPanel {
         repaint();
     }
 
-    /**
-     * FlowLayout that wraps to a single column (centred) when the available
-     * width is smaller than the two children plus their gap, so narrow windows
-     * stack the choices vertically instead of overlapping them.
-     * Shared with GuiWelcomePanel for the same responsive behaviour.
-     */
-    static class WrappingFlowLayout extends FlowLayout {
-        WrappingFlowLayout(int hgap, int vgap) {
-            super(FlowLayout.CENTER, hgap, vgap);
-        }
-
-        @Override
-        public Dimension preferredLayoutSize(java.awt.Container target) {
-            if (target == null || target.getComponentCount() < 2) {
-                return super.preferredLayoutSize(target);
-            }
-            Dimension first = target.getComponent(0).getPreferredSize();
-            Dimension second = target.getComponent(1).getPreferredSize();
-            int rowWidth = first.width + second.width + 2 * getHgap();
-            int avail = target.getParent() == null ? Integer.MAX_VALUE
-                    : Math.max(0, target.getParent().getWidth() - target.getInsets().left - target.getInsets().right);
-            if (avail >= rowWidth) {
-                // side by side
-                int h = Math.max(first.height, second.height) + 2 * getVgap();
-                return new Dimension(rowWidth, h);
-            }
-            // stacked vertically, centred
-            return new Dimension(Math.max(first.width, second.width) + 2 * getHgap(),
-                    first.height + second.height + 2 * getVgap() + getVgap());
-        }
-
-        @Override
-        public Dimension minimumLayoutSize(java.awt.Container target) {
-            return preferredLayoutSize(target);
-        }
-    }
-
     // ---------- step 2: role-specific login form ----------
 
     private void buildLoginForm(boolean caregiver) {
@@ -147,7 +104,8 @@ public class GuiLoginPanel extends JPanel {
         gbc.insets = new Insets(6, 6, 6, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        idLabel.setText(caregiver ? "Caregiver id (e.g. C001)" : "Patient id (e.g. P001)");
+        idLabel.setText(caregiver ? "Caregiver username or id (e.g. C001)"
+                                  : "Patient username or id (e.g. P001)");
         gbc.gridx = 0; gbc.gridy = 0; card.add(idLabel, gbc);
         gbc.gridx = 1; gbc.gridy = 0; card.add(idField, gbc);
         gbc.gridx = 0; gbc.gridy = 1; card.add(GuiTheme.label("Password"), gbc);
@@ -194,25 +152,28 @@ public class GuiLoginPanel extends JPanel {
         }
     }
 
-    /** Role check + backend login. */
+    /** Role check + backend login. The login accepts a USERNAME or the
+     *  system ID (legacy accounts default their username to their id). */
     private void doLogin() {
-        String id = idField.getText().trim();
+        String login = idField.getText().trim();
         String pw = new String(pwField.getPassword());
-        if (id.isEmpty() || pw.isEmpty()) {
-            showError("Please fill in both your id and password.");
+        if (login.isEmpty() || pw.isEmpty()) {
+            showError("Please fill in both your username/id and password.");
             return;
         }
-        // Wrong-role check using the existing backend lookups (no duplicated logic).
-        if (caregiverMode && app.getController().findPatient(id) != null) {
-            showError("This is a patient id. Please use Patient Login.");
+        // Wrong-role check: resolve the login (username or id) to its user
+        // first, using the existing backend lookup - no duplicated logic.
+        User resolved = app.getController().findUserByLogin(login);
+        if (caregiverMode && resolved instanceof Patient) {
+            showError("This is a patient account. Please use Patient Login.");
             return;
         }
-        if (!caregiverMode && app.getController().findCaregiver(id) != null) {
-            showError("This is a caregiver id. Please use Caregiver Login.");
+        if (!caregiverMode && resolved instanceof Caregiver) {
+            showError("This is a caregiver account. Please use Caregiver Login.");
             return;
         }
         try {
-            User user = app.getController().login(id, pw);
+            User user = app.getController().login(login, pw);
             app.openDashboardFor(user);
             buildRoleSelection();   // reset for the next login
             clearForm();

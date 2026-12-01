@@ -1,8 +1,5 @@
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.event.ActionListener;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -84,13 +81,13 @@ public class GuiReportsPanel extends JPanel {
         JPanel card = GuiTheme.card(470, 280);
         card.setLayout(new BorderLayout());
         contentArea.setEditable(false);
-        contentArea.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        contentArea.setFont(GuiTheme.BODY_FONT);
         contentArea.setBackground(GuiTheme.BACKGROUND);
         contentArea.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         contentArea.setLineWrap(true);
         contentArea.setWrapStyleWord(true);
         JScrollPane scroll = new JScrollPane(contentArea);
-        scroll.setBorder(BorderFactory.createLineBorder(new Color(0xC9, 0xD4, 0xDE), 1, true));
+        scroll.setBorder(BorderFactory.createLineBorder(GuiTheme.BORDER, 1, true));
         card.add(scroll, BorderLayout.CENTER);
         add(card);
 

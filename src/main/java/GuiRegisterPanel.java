@@ -27,6 +27,7 @@ public class GuiRegisterPanel extends JPanel {
     private final GuiMain app;
     private final JLabel idLabel = new JLabel("C001");
     private final JTextField nameField = GuiTheme.textField(14);
+    private final JTextField usernameField = GuiTheme.textField(14);
     private final JPasswordField pwField = GuiTheme.passwordField(14);
     private final JCheckBox showPw = new JCheckBox("Show password");
     private final JTextField phoneField = GuiTheme.textField(14);
@@ -43,7 +44,7 @@ public class GuiRegisterPanel extends JPanel {
         add(title);
         add(Box.createVerticalStrut(16));
 
-        JPanel card = GuiTheme.card(420, 280);
+        JPanel card = GuiTheme.card(420, 330);
         card.setLayout(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(5, 6, 5, 6);
@@ -55,8 +56,10 @@ public class GuiRegisterPanel extends JPanel {
         gbc.gridx = 1; gbc.gridy = 0; card.add(idLabel, gbc);
         gbc.gridx = 0; gbc.gridy = 1; card.add(GuiTheme.label("Full name"), gbc);
         gbc.gridx = 1; gbc.gridy = 1; card.add(nameField, gbc);
-        gbc.gridx = 0; gbc.gridy = 2; card.add(GuiTheme.label("Password (min 4 chars)"), gbc);
-        gbc.gridx = 1; gbc.gridy = 2; card.add(pwField, gbc);
+        gbc.gridx = 0; gbc.gridy = 2; card.add(GuiTheme.label("Username (for login, unique)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 2; card.add(usernameField, gbc);
+        gbc.gridx = 0; gbc.gridy = 3; card.add(GuiTheme.label("Password (min 4 chars)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 3; card.add(pwField, gbc);
 
         showPw.setFont(GuiTheme.SMALL_FONT);
         showPw.setOpaque(false);
@@ -64,14 +67,14 @@ public class GuiRegisterPanel extends JPanel {
         showPw.addActionListener(e -> {
             pwField.setEchoChar(showPw.isSelected() ? (char) 0 : '*');
         });
-        gbc.gridx = 1; gbc.gridy = 3; card.add(showPw, gbc);
+        gbc.gridx = 1; gbc.gridy = 4; card.add(showPw, gbc);
 
-        gbc.gridx = 0; gbc.gridy = 4; card.add(GuiTheme.label("Phone (e.g. 012-3456789)"), gbc);
-        gbc.gridx = 1; gbc.gridy = 4; card.add(phoneField, gbc);
+        gbc.gridx = 0; gbc.gridy = 5; card.add(GuiTheme.label("Phone (e.g. 012-3456789)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 5; card.add(phoneField, gbc);
 
         errorLabel.setFont(GuiTheme.SMALL_FONT);
         errorLabel.setForeground(GuiTheme.ERROR);
-        gbc.gridx = 0; gbc.gridy = 5; gbc.gridwidth = 2;
+        gbc.gridx = 0; gbc.gridy = 6; gbc.gridwidth = 2;
         card.add(errorLabel, gbc);
         add(card);
 
@@ -130,12 +133,21 @@ public class GuiRegisterPanel extends JPanel {
             return;
         }
         String name = nameField.getText().trim();
+        String username = usernameField.getText().trim();
         String pw = new String(pwField.getPassword());
         String phone = phoneField.getText().trim();
 
         // Same validation helpers as the console version - no duplicated rules.
         if (!InputHelper.isValidName(name)) {
             showError("Name cannot be empty and must not contain '|'.");
+            return;
+        }
+        if (!InputHelper.isValidId(username)) {
+            showError("Username must be 3-10 letters/digits with no spaces or '|'.");
+            return;
+        }
+        if (app.getController().findUserByUsername(username) != null) {
+            showError("Username '" + username + "' is already taken. Please choose another.");
             return;
         }
         if (!InputHelper.isValidPassword(pw)) {
@@ -153,14 +165,16 @@ public class GuiRegisterPanel extends JPanel {
 
         Caregiver c = new Caregiver(id, name, pw, phone);
         if (app.getController().addCaregiver(c)) {
+            c.setUsername(username);   // chosen login name (id remains the default)
             // Persist IMMEDIATELY through the existing FileManager mechanism so
             // the account survives even if the app is killed without a normal
             // window close (this was the persistence bug).
             app.getController().saveAll();
             clearForm();
             JOptionPane.showMessageDialog(this,
-                    "Caregiver account created.\n\nYour id: " + id
-                    + "\n(Use it with your password to log in.)",
+                    "Caregiver account created.\n\nYour username: " + username
+                    + "\nYour id (for reference): " + id
+                    + "\n(Log in with your username and password.)",
                     "Registration successful", JOptionPane.INFORMATION_MESSAGE);
             app.showScreen(GuiMain.LOGIN);
         } else {
@@ -176,6 +190,7 @@ public class GuiRegisterPanel extends JPanel {
         String next = nextCaregiverId();
         idLabel.setText(next == null ? "-" : next);
         nameField.setText("");
+        usernameField.setText("");
         pwField.setText("");
         showPw.setSelected(false);
         pwField.setEchoChar('*');

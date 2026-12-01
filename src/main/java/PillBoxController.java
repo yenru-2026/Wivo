@@ -156,16 +156,56 @@ public class PillBoxController {
 
     // ---------- login ----------
 
-    /** Returns the Patient or Caregiver with this id and password, or throws LoginFailedException. */
-    public User login(String id, String password) throws LoginFailedException {
-        User user = findPatient(id);
-        if (user == null) {
-            user = findCaregiver(id);
-        }
+    /** Returns the Patient or Caregiver matching this LOGIN (username OR
+     *  system id) and password, or throws LoginFailedException. Legacy
+     *  accounts have their username defaulted to their id, so old logins
+     *  keep working unchanged. */
+    public User login(String login, String password) throws LoginFailedException {
+        User user = findUserByLogin(login);
         if (user == null || !user.checkPassword(password)) {
-            throw new LoginFailedException("Wrong id or password.");
+            throw new LoginFailedException("Wrong username/id or password.");
         }
         return user;
+    }
+
+    /** Finds a user (patient or caregiver) by username OR system id. */
+    public User findUserByLogin(String login) {
+        Patient p = findPatient(login);
+        if (p != null) {
+            return p;
+        }
+        Caregiver c = findCaregiver(login);
+        if (c != null) {
+            return c;
+        }
+        // Not an id - try usernames (id login already matched above).
+        for (int i = 0; i < patientCount; i++) {
+            if (patients[i].getUsername().equals(login)) {
+                return patients[i];
+            }
+        }
+        for (int i = 0; i < caregiverCount; i++) {
+            if (caregivers[i].getUsername().equals(login)) {
+                return caregivers[i];
+            }
+        }
+        return null;
+    }
+
+    /** Finds any user with the given USERNAME (for uniqueness checks).
+     *  Returns null when the username is free. */
+    public User findUserByUsername(String username) {
+        for (int i = 0; i < patientCount; i++) {
+            if (patients[i].getUsername().equals(username)) {
+                return patients[i];
+            }
+        }
+        for (int i = 0; i < caregiverCount; i++) {
+            if (caregivers[i].getUsername().equals(username)) {
+                return caregivers[i];
+            }
+        }
+        return null;
     }
 
     // ---------- simulated clock and alarms (Member 1) ----------
@@ -615,6 +655,49 @@ public class PillBoxController {
             }
         }
         return null;
+    }
+
+    /**
+     * Restocks a medicine belonging to one of the caregiver's patients:
+     * adds the (positive) quantity to the CURRENT stock of the existing
+     * record (no duplicate medicine is created), persists immediately,
+     * and returns a result message. The low-stock status is simply
+     * re-evaluated from the new stock by the existing Medication rules
+     * (isLowStock) wherever it is displayed.
+     * Throws InvalidInputException for a bad patient/medicine id, a
+     * medicine not owned by the caregiver's patient, or a non-positive
+     * quantity. Capacity limits (999 pills) keep the value realistic.
+     */
+    public String restockMedicine(Caregiver c, String patientId, String medId, int quantity)
+            throws InvalidInputException, MedicationNotFoundException {
+        Patient p = findPatient(patientId);
+        if (p == null || !c.looksAfter(patientId)) {
+            throw new InvalidInputException("Invalid patient.");
+        }
+        Medication med = p.findMedication(medId);
+        if (med == null) {
+            throw new MedicationNotFoundException("No medicine with id " + medId
+                    + " for patient " + patientId + ".");
+        }
+        if (quantity <= 0) {
+            throw new InvalidInputException("Restock quantity must be a positive whole number.");
+        }
+        int newStock = med.getStock() + quantity;
+        if (newStock > 999) {
+            throw new InvalidInputException("Stock cannot exceed 999 pills (current "
+                    + med.getStock() + " + " + quantity + ").");
+        }
+        med.setStock(newStock);
+
+        // Persist immediately: the restocked value must survive an abnormal exit.
+        files.saveAll(this);
+
+        String result = "Restocked " + med.getName() + " for " + p.getName()
+                + ". New stock: " + newStock + " pills.";
+        if (med.isLowStock()) {
+            result += " (Still low stock: fewer than " + Medication.LOW_STOCK_LIMIT + " left.)";
+        }
+        return result;
     }
 
     /** Returns stock for every medicine of the caregiver's patients. */

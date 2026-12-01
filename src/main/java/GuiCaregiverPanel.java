@@ -1,11 +1,6 @@
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
-import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -14,20 +9,16 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPasswordField;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
 import javax.swing.JTextField;
 
 /**
  * Caregiver dashboard (GUI phase, Member 3).
  *
  * A clean MENU of caregiver actions; text results are shown on the shared
- * GuiResultPanel. The simulated-time functions (set day/time, view clock,
- * missed-dose simulation, alarm info) live HERE now - the patient section
- * has no clock controls. Every feature calls an existing controller method:
- *   registerPatient, addMedicine, getStockText, getAlertsText, getDoseLogText,
- *   setSimulatedTime, getDueAlarmText, markMissedDoses,
- *   getCurrentDay/Time (shown via the shared status strip and dialogs).
+ * GuiResultPanel. Every feature calls an existing controller method:
+ *   registerPatient, addMedicine, restockMedicine (via the stock screen),
+ *   getStockText, getAlertsText, getDoseLogText,
+ *   getCurrentDay/Time (shown via the shared status strip).
  */
 public class GuiCaregiverPanel extends JPanel {
 
@@ -57,7 +48,6 @@ public class GuiCaregiverPanel extends JPanel {
         card.add(action("Alerts", e -> openAlerts()));
         card.add(action("Dose log", e -> openLogs()));
         card.add(action("Weekly report & AI", e -> openReports()));
-        card.add(action("Simulate missed doses", e -> missedDoses()));
         add(card);
 
         add(Box.createVerticalStrut(14));
@@ -80,10 +70,6 @@ public class GuiCaregiverPanel extends JPanel {
     public void openFor(Caregiver c) {
         this.caregiver = c;
         headerLabel.setText("Caregiver: " + c.getName() + " (" + c.getId() + ")");
-    }
-
-    private void showResult(String title, String text) {
-        app.showResult(title, text, GuiMain.CAREGIVER);
     }
 
     /** Opens the reports screen for the logged-in caregiver. */
@@ -114,16 +100,6 @@ public class GuiCaregiverPanel extends JPanel {
         }
     }
 
-    // ---------- missed-dose simulation (time setting lives on the Welcome
-    //            page's Simulation Settings section now) ----------
-
-    /** Runs the missed-dose simulation and shows the result on the result page. */
-    private void missedDoses() {
-        String result = app.getController().markMissedDoses();
-        app.showResult("Missed-dose simulation", result, GuiMain.CAREGIVER);
-        app.refreshClock();
-    }
-
     // ---------- dialogs: gather input, delegate to controller ----------
 
     /**
@@ -145,6 +121,7 @@ public class GuiCaregiverPanel extends JPanel {
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
         JTextField name = GuiTheme.textField(12);
+        JTextField username = GuiTheme.textField(12);
         JPasswordField pw = GuiTheme.passwordField(12);
         pw.setEchoChar('*');   // display asterisks, not the look-and-feel default
         // Dropdown with exactly the three alarm modes the backend accepts
@@ -162,22 +139,44 @@ public class GuiCaregiverPanel extends JPanel {
         gbc.gridx = 1; gbc.gridy = 0; form.add(idShow, gbc);
         gbc.gridx = 0; gbc.gridy = 1; form.add(GuiTheme.label("Patient name"), gbc);
         gbc.gridx = 1; gbc.gridy = 1; form.add(name, gbc);
-        gbc.gridx = 0; gbc.gridy = 2; form.add(GuiTheme.label("Password (min 4 chars)"), gbc);
-        gbc.gridx = 1; gbc.gridy = 2; form.add(pw, gbc);
-        gbc.gridx = 0; gbc.gridy = 3; form.add(GuiTheme.label("Alarm mode"), gbc);
-        gbc.gridx = 1; gbc.gridy = 3; form.add(alarmMode, gbc);
+        gbc.gridx = 0; gbc.gridy = 2; form.add(GuiTheme.label("Username (for login, unique)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 2; form.add(username, gbc);
+        gbc.gridx = 0; gbc.gridy = 3; form.add(GuiTheme.label("Password (min 4 chars)"), gbc);
+        gbc.gridx = 1; gbc.gridy = 3; form.add(pw, gbc);
+        gbc.gridx = 0; gbc.gridy = 4; form.add(GuiTheme.label("Alarm mode"), gbc);
+        gbc.gridx = 1; gbc.gridy = 4; form.add(alarmMode, gbc);
 
         int ok = JOptionPane.showConfirmDialog(this, form,
                 "Register patient", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (ok != JOptionPane.OK_OPTION) return;
 
+        // Username validation (uniqueness + format) before registration.
+        String chosenUsername = username.getText().trim();
+        if (!InputHelper.isValidId(chosenUsername)) {
+            errorDialog("Register patient",
+                    "Username must be 3-10 letters/digits with no spaces or '|'.");
+            return;
+        }
+        if (app.getController().findUserByUsername(chosenUsername) != null) {
+            errorDialog("Register patient",
+                    "Username '" + chosenUsername + "' is already taken. Please choose another.");
+            return;
+        }
+
         try {
             String result = app.getController().registerPatient(caregiver, generatedId,
                     name.getText().trim(), new String(pw.getPassword()),
                     (String) alarmMode.getSelectedItem());
+            // Set the chosen username on the newly created patient.
+            Patient newPatient = app.getController().findPatient(generatedId);
+            if (newPatient != null) {
+                newPatient.setUsername(chosenUsername);
+                app.getController().saveAll();   // persist the username immediately
+            }
             JOptionPane.showMessageDialog(this,
-                    result + "\n\nPatient id: " + generatedId
-                    + "\n(Use it with the password to log in as this patient.)",
+                    result + "\n\nUsername: " + chosenUsername
+                    + "\nPatient id (for reference): " + generatedId
+                    + "\n(Log in with the username and password.)",
                     "Patient registered", JOptionPane.INFORMATION_MESSAGE);
         } catch (PillBoxException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Registration failed",
@@ -291,10 +290,6 @@ public class GuiCaregiverPanel extends JPanel {
     }
 
     // ---------- small helpers ----------
-
-    private void infoDialog(String title, String message) {
-        JOptionPane.showMessageDialog(this, message, title, JOptionPane.INFORMATION_MESSAGE);
-    }
 
     private void errorDialog(String title, String message) {
         JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE);

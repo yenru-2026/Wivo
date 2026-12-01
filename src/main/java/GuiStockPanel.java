@@ -3,6 +3,7 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.table.DefaultTableModel;
@@ -13,6 +14,8 @@ import javax.swing.table.DefaultTableModel;
  * Shows all medicines of the logged-in caregiver's linked patients in a
  * read-only Soft Sage JTable (via GuiTableKit): id, name, patient,
  * current stock and stock status.
+ * Restocking is done through controller.restockMedicine(...) - the table
+ * itself stays read-only so no stock value can be edited directly.
  * Data comes only from existing backend accessors (caregiver.getPatientId,
  * controller.findPatient, patient.getMedication); the stock level and
  * low-stock rules stay in the backend (Medication.getStock/isLowStock).
@@ -28,6 +31,11 @@ public class GuiStockPanel extends JPanel {
     private final DefaultTableModel model = GuiTableKit.readOnlyModel(
             new Object[]{"Medicine ID", "Medicine Name", "Patient", "Stock", "Status"});
     private final JTable table = GuiTableKit.styledTable(model);
+
+    /** Parallel arrays: the real patient/medicine ids per table row, used
+     *  by the Restock action (all validation happens in the controller). */
+    private String[] rowPatientIds = new String[0];
+    private String[] rowMedIds = new String[0];
 
     public GuiStockPanel(GuiMain app) {
         this.app = app;
@@ -75,9 +83,12 @@ public class GuiStockPanel extends JPanel {
 
         add(Box.createVerticalStrut(14));
 
-        // ---- back to the caregiver dashboard ----
+        // ---- actions: restock the selected row + back ----
         JPanel nav = new JPanel();
         nav.setOpaque(false);
+        JButton restock = GuiTheme.menuButton("Restock selected medicine", e -> restockSelected());
+        nav.add(restock);
+        nav.add(Box.createHorizontalStrut(12));
         JButton back = GuiTheme.secondaryButton("Back");
         back.addActionListener(e -> app.showScreen(GuiMain.CAREGIVER));
         nav.add(back);
@@ -101,6 +112,16 @@ public class GuiStockPanel extends JPanel {
             return;
         }
         int rows = 0;
+        // First count the rows so the parallel id arrays fit exactly.
+        int total = 0;
+        for (int i = 0; i < caregiver.getPatientCount(); i++) {
+            Patient p = app.getController().findPatient(caregiver.getPatientId(i));
+            if (p != null) {
+                total += p.getMedCount();
+            }
+        }
+        rowPatientIds = new String[total];
+        rowMedIds = new String[total];
         for (int i = 0; i < caregiver.getPatientCount(); i++) {
             String pid = caregiver.getPatientId(i);
             Patient p = app.getController().findPatient(pid);
@@ -113,6 +134,8 @@ public class GuiStockPanel extends JPanel {
                 if (stock <= 0) status = "Out of Stock";
                 else if (med.isLowStock()) status = "Low Stock";
                 else status = "In Stock";
+                rowPatientIds[rows] = pid;
+                rowMedIds[rows] = med.getId();
                 model.addRow(new Object[]{
                         med.getId(), med.getName(), patientLabel, stock, status});
                 rows++;
@@ -121,5 +144,63 @@ public class GuiStockPanel extends JPanel {
         emptyLabel.setText(rows == 0
                 ? "No medicines yet. Use \"Add medicine\" on the caregiver menu to register one."
                 : " ");
+    }
+
+    /**
+     * Restock dialog for the selected table row. Shows the medicine name and
+     * current stock, asks for a positive whole number, then delegates to
+     * controller.restockMedicine(...) (which validates ownership, quantity
+     * and capacity, and persists). The table refreshes on success, so the
+     * new stock and status appear immediately.
+     */
+    private void restockSelected() {
+        if (caregiver == null) {
+            JOptionPane.showMessageDialog(this, "Please log in as a caregiver first.",
+                    "Not logged in", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        int selected = table.getSelectedRow();
+        if (selected < 0 || selected >= rowMedIds.length) {
+            JOptionPane.showMessageDialog(this,
+                    "Please select a medicine row in the table first.",
+                    "No medicine selected", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        String patientId = rowPatientIds[selected];
+        String medId = rowMedIds[selected];
+        Medication med = app.getController().findPatient(patientId).findMedication(medId);
+        if (med == null) {
+            JOptionPane.showMessageDialog(this, "The selected medicine no longer exists.",
+                    "Restock", JOptionPane.ERROR_MESSAGE);
+            refreshTable();
+            return;
+        }
+
+        // Dialog: medicine name + current stock + quantity input.
+        String input = JOptionPane.showInputDialog(this,
+                "Restock " + med.getName() + " (" + patientId + ")\n"
+                + "Current stock: " + med.getStock() + " pills\n\n"
+                + "Quantity to add (positive whole number):",
+                "Restock medicine", JOptionPane.QUESTION_MESSAGE);
+        if (input == null) return;   // cancelled
+        input = input.trim();
+        int quantity;
+        try {
+            quantity = Integer.parseInt(input);
+        } catch (NumberFormatException nfe) {
+            JOptionPane.showMessageDialog(this, "Please enter a positive whole number.",
+                    "Invalid quantity", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        try {
+            String result = app.getController().restockMedicine(caregiver, patientId, medId, quantity);
+            JOptionPane.showMessageDialog(this, result, "Restock successful",
+                    JOptionPane.INFORMATION_MESSAGE);
+            refreshTable();   // new stock + status appear immediately
+        } catch (PillBoxException e) {
+            JOptionPane.showMessageDialog(this, e.getMessage(), "Could not restock",
+                    JOptionPane.ERROR_MESSAGE);
+        }
     }
 }
