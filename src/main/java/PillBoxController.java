@@ -4,11 +4,13 @@ import java.time.temporal.TemporalAdjusters;
 
 /**
  * The "kitchen" of the program: all the business logic lives here.
- * RULE: no System.out and no Scanner in this class. Methods take parameters and
- * RETURN results (usually text), or throw a custom exception for invalid cases.
- * The console menus (ConsoleApp, Patient.showMenu, Caregiver.showMenu) and later
- * the GUI call these methods and decide how to show the result.
- * Owner: Member 1 (Core and schedule). Methods marked TODO name the member who fills them in.
+ * RULE: business methods take parameters and RETURN results (usually text),
+ * or throw a custom exception for invalid cases - they never read keyboard
+ * input. The console menus (ConsoleApp, Patient.showMenu, Caregiver.showMenu)
+ * and the GUI (GuiMain and its screens) call these methods and decide how to
+ * gather input and show the result. getAlertsText is the one documented
+ * exception: it reads the saved alert file directly (console-parity view).
+ * Owner: Member 1 (Core and schedule).
  */
 import java.io.File;
 import java.io.IOException;

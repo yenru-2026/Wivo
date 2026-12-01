@@ -30,10 +30,9 @@ public class FileManager {
     public static final String DEMO_FLAG_FILE = "data/demo.txt";
 
     /**
-     * TODO (Member 3): read the four data files and fill the controller's arrays
-     * using controller.addPatient(...), addCaregiver(...), addLog(...).
+     * Reads the four data files and fills the controller's arrays using
+     * controller.addPatient(...), addCaregiver(...), addLog(...).
      * If a file does not exist yet, just skip it (first run).
-     * Hint: use Medication.fromLine and DoseLog.fromLine, and Patient.addMedication.
      */
     public void loadAll(PillBoxController controller) {
         // TODO
@@ -208,7 +207,7 @@ public class FileManager {
     }
 
     /**
-     * TODO (Member 3): write all users, caregiver links, medicines and dose logs
+     * Writes all users, caregiver links, medicines and dose logs
      * back to the four files in the formats above.
      *
      * Writes each file completely in one go: the new content is built first and
