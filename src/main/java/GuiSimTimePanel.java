@@ -16,7 +16,9 @@ import javax.swing.JPanel;
  * the user set day + time. Calls the existing controller.setSimulatedTime()
  * (which validates, applies and persists the clock via settings.txt); the
  * clock strip and this screen's label refresh immediately, and both
- * dashboards show the new time when re-entered. Back returns to Welcome.
+ * dashboards show the new time when re-entered. After a successful change,
+ * any alarms that became due are shown (same backend call as the console's
+ * time-setting menu: getDueAlarmText). Back returns to Welcome.
  */
 public class GuiSimTimePanel extends JPanel {
 
@@ -106,6 +108,17 @@ public class GuiSimTimePanel extends JPanel {
             app.getController().setSimulatedTime(day, time);   // validates + persists
             app.refreshClock();                                 // bottom strip
             refresh();                                          // this screen
+
+            // Show any alarms that became due at the new time (same backend
+            // call the console's time-setting menu uses).
+            String alarms = app.getController().getDueAlarmText();
+            if (alarms != null && !alarms.isEmpty()) {
+                app.showResult("Alarms due at " + day + " " + time, alarms, GuiMain.SIMTIME);
+            } else {
+                javax.swing.JOptionPane.showMessageDialog(this,
+                        "Time set to " + day + " " + time + ". No dose is due right now.",
+                        "Simulated time", javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            }
         } catch (InvalidInputException e) {
             javax.swing.JOptionPane.showMessageDialog(this, e.getMessage(),
                     "Simulated time", javax.swing.JOptionPane.ERROR_MESSAGE);

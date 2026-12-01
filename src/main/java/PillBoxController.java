@@ -93,8 +93,7 @@ public class PillBoxController {
                     validDay = true;
                 }
             }
-            boolean validTime = savedTime[1] != null
-                    && savedTime[1].matches("([01][0-9]|2[0-3]):[0-5][0-9]");
+            boolean validTime = savedTime[1] != null && savedTime[1].matches("([01][0-9]|2[0-3]):[0-5][0-9]");
             if (validDay && validTime) {
                 currentDay = savedTime[0];
                 currentTime = savedTime[1];
@@ -268,8 +267,7 @@ public class PillBoxController {
         } else {
             signal = "*** ALARM (LOUD x3) ***";
         }
-        return "[PILL BOX - " + p.getName() + "] " + signal + "\n Time to take "
-                + m.getName() + " " + m.getDose() + " (compartment " + currentDay + " open)";
+        return "[PILL BOX - " + p.getName() + "] " + signal + "\nTime to take " + m.getName() + " " + m.getDose() + " (compartment " + currentDay + " open)\n";
     }
 
     /**
@@ -291,10 +289,7 @@ public class PillBoxController {
     /** True if a log already exists for this patient, medicine, date and dose time. */
     private boolean hasLog(String patientId, String medName, String date, String time) {
         for (int i = 0; i < logCount; i++) {
-            if (logs[i].getPatientId().equals(patientId)
-                    && logs[i].getMedName().equals(medName)
-                    && logs[i].getDate().equals(date)
-                    && logs[i].getTime().equals(time)) {
+            if (logs[i].getPatientId().equals(patientId) && logs[i].getMedName().equals(medName) && logs[i].getDate().equals(date) && logs[i].getTime().equals(time)) {
                 return true;
             }
         }

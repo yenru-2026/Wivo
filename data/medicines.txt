@@ -1,4 +1,4 @@
-M002|P001|Vitamin C|1 tablet|08:00|DAILY|18|
+M002|P001|Vitamin C|1 tablet|08:00|DAILY|17|
 M003|P001|Vitamin D|1000IU|20:00|MON,WED,FRI|9|
 M001|P002|Metformin|500mg|08:00|DAILY|19|May cause nausea
 M004|P002|Amlodipine|5mg|20:30|MON|9|
