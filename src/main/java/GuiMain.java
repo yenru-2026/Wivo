@@ -33,6 +33,8 @@ public class GuiMain {
     public static final String STOCK = "STOCK";
     public static final String ALERTS = "ALERTS";
     public static final String LOGS = "LOGS";
+    public static final String HEALTH = "HEALTH";
+    public static final String HEALTH_HISTORY = "HEALTH_HISTORY";
 
     /** The role screens + shared result/sim-time/stock/alerts/logs pages. */
     private final GuiPatientPanel patientPanel = new GuiPatientPanel(this);
@@ -43,6 +45,8 @@ public class GuiMain {
     private final GuiStockPanel stockPanel = new GuiStockPanel(this);
     private final GuiAlertsPanel alertsPanel = new GuiAlertsPanel(this);
     private final GuiLogsPanel logsPanel = new GuiLogsPanel(this);
+    private final GuiHealthImagePanel healthImagePanel = new GuiHealthImagePanel(this);
+    private final GuiHealthHistoryPanel healthHistoryPanel = new GuiHealthHistoryPanel(this);
 
     private final PillBoxController controller = new PillBoxController();
     private final CardLayout cards = new CardLayout();
@@ -95,6 +99,8 @@ public class GuiMain {
         screenHolder.add(stockPanel, STOCK);
         screenHolder.add(alertsPanel, ALERTS);
         screenHolder.add(logsPanel, LOGS);
+        screenHolder.add(healthImagePanel, HEALTH);
+        screenHolder.add(healthHistoryPanel, HEALTH_HISTORY);
 
         // Wrap the cards in a scroll pane: at small window sizes the screens
         // scroll vertically (and horizontally only when truly necessary)
@@ -217,6 +223,28 @@ public class GuiMain {
             caregiverPanel.openFor((Caregiver) user);
             showScreen(CAREGIVER);
         }
+    }
+
+    /** Opens the health image upload screen for a caregiver (patient
+     *  dropdown is limited to the caregiver's linked patients). Patients
+     *  have no upload access - they view their history instead. */
+    public void openHealthImagesFor(Caregiver c) {
+        healthImagePanel.openFor(c);
+        showScreen(HEALTH);
+    }
+
+    /** Opens the health image HISTORY screen for the logged-in patient. */
+    public void openHealthHistoryFor(Patient p) {
+        healthHistoryPanel.openFor(p);
+        showScreen(HEALTH_HISTORY);
+    }
+
+    /** Opens the health image HISTORY screen for a caregiver (patient
+     *  dropdown limited to their linked patients; ownership revalidated in
+     *  the controller on every retrieval). */
+    public void openHealthHistoryFor(Caregiver c) {
+        healthHistoryPanel.openFor(c);
+        showScreen(HEALTH_HISTORY);
     }
 
     /** Entry point for the GUI version. Console Main.java stays untouched. */

@@ -81,6 +81,7 @@ public class GuiPatientPanel extends JPanel {
         card.add(action("Habit tips (AI)", e -> askHabitTips()));
         card.add(action("Emergency", e -> emergency()));
         card.add(action("Alarm mode", e -> changeAlarmMode()));
+        card.add(action("Health image history", e -> openHealthHistory()));
         add(card);
 
         add(Box.createVerticalStrut(14));
@@ -172,6 +173,14 @@ public class GuiPatientPanel extends JPanel {
 
     private JButton action(String text, java.awt.event.ActionListener l) {
         return GuiTheme.menuButton(text, l);
+    }
+
+    /** Opens the health image history screen for this patient (view-only:
+     *  uploads and AI analysis are caregiver operations). */
+    private void openHealthHistory() {
+        if (patient != null) {
+            app.openHealthHistoryFor(patient);
+        }
     }
 
     /** Called by the login screen right after a successful patient login. */

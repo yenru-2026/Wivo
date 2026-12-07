@@ -16,6 +16,8 @@ import java.util.Scanner;
  *   data/caregivers.txt  caregiverId|patientId|phone
  *   data/medicines.txt   medicineId|patientId|name|dose|time|days|stock|remarks
  *   data/dose_log.txt    patientId|medicine|date|time|status
+ *   data/health_images/records.txt  recordId|patientId|category|imagePath|
+ *                       uploadDate|observation|notes   (AI Visual Health Observation)
  */
 public class FileManager {
 
@@ -23,6 +25,11 @@ public class FileManager {
     public static final String CAREGIVERS_FILE = "data/caregivers.txt";
     public static final String MEDICINES_FILE = "data/medicines.txt";
     public static final String DOSE_LOG_FILE = "data/dose_log.txt";
+    /** AI Visual Health Observation records, one line per upload:
+     *  recordId|patientId|category|imagePath|uploadDate|observation|notes */
+    public static final String HEALTH_RECORDS_FILE = "data/health_images/records.txt";
+    /** Folder where the uploaded photos themselves are stored. */
+    public static final String HEALTH_IMAGES_DIR = "data/health_images";
     /** One line: day|time (e.g. MON|08:15). Written when the simulated clock changes. */
     public static final String SETTINGS_FILE = "data/settings.txt";
     /** Marker file: exists once the app has run before, so demo accounts are
@@ -30,12 +37,12 @@ public class FileManager {
     public static final String DEMO_FLAG_FILE = "data/demo.txt";
 
     /**
-     * Reads the four data files and fills the controller's arrays using
-     * controller.addPatient(...), addCaregiver(...), addLog(...).
-     * If a file does not exist yet, just skip it (first run).
+     * Reads the data files and fills the controller's arrays using
+     * controller.addPatient(...), addCaregiver(...), addLog(...) and
+     * controller.addHealthImage(...). If a file does not exist yet, just
+     * skip it (first run).
      */
     public void loadAll(PillBoxController controller) {
-        // TODO
         // 1. Load Users
         File f1 = new File(USERS_FILE);
         if (f1.exists()) {
@@ -132,6 +139,22 @@ public class FileManager {
                 System.out.println("Error loading dose logs.");
             }
         }
+
+        // 5. Load AI Visual Health Observation records (skips a missing
+        //    file on first run, exactly like the other loaders).
+        File f5 = new File(HEALTH_RECORDS_FILE);
+        if (f5.exists()) {
+            try (Scanner sc = new Scanner(f5)) {
+                while (sc.hasNextLine()) {
+                    HealthImageRecord r = HealthImageRecord.fromLine(sc.nextLine());
+                    if (r != null) {
+                        controller.addHealthImage(r);
+                    }
+                }
+            } catch (IOException e) {
+                System.out.println("Error loading health image records.");
+            }
+        }
     }
 
     /**
@@ -204,11 +227,43 @@ public class FileManager {
             settings.delete();
         }
         markHasRun();   // empty must stay empty - no demo data resurrection
+
+        // Health image records are cleared too: after a reset, reused patient
+        // ids (e.g. a new P001) must not be associated with the previous
+        // patient's photos and observations. The records file is emptied and
+        // the saved image files are deleted. Missing files/folder are fine.
+        new File(HEALTH_IMAGES_DIR).mkdirs();
+        File recordsFile = new File(HEALTH_RECORDS_FILE);
+        if (recordsFile.exists()) {
+            replaceFile(HEALTH_RECORDS_FILE, "");
+        }
+        File[] images = new File(HEALTH_IMAGES_DIR).listFiles();
+        int failed = 0;
+        StringBuilder failedNames = new StringBuilder();
+        if (images != null) {
+            for (int i = 0; i < images.length; i++) {
+                String name = images[i].getName().toLowerCase();
+                if (images[i].isFile()
+                        && (name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png"))) {
+                    if (!images[i].delete()) {
+                        // A locked/undeletable file must be REPORTED, not
+                        // silently treated as a successful reset.
+                        failed++;
+                        failedNames.append("  - ").append(images[i].getName()).append("\n");
+                    }
+                }
+            }
+        }
+        if (failed > 0) {
+            System.out.println("WARNING: reset could not delete " + failed
+                    + " image file(s) in " + HEALTH_IMAGES_DIR + ":");
+            System.out.print(failedNames);
+        }
     }
 
     /**
-     * Writes all users, caregiver links, medicines and dose logs
-     * back to the four files in the formats above.
+     * Writes all users, caregiver links, medicines, dose logs and AI Visual
+     * Health Observation records back to the files in the formats above.
      *
      * Writes each file completely in one go: the new content is built first and
      * written to a temporary file, then the temporary file replaces the old one.
@@ -222,6 +277,7 @@ public class FileManager {
         StringBuilder links = new StringBuilder();
         StringBuilder medicines = new StringBuilder();
         StringBuilder doseLogs = new StringBuilder();
+        StringBuilder healthRecords = new StringBuilder();
 
         // Save Patients & their Medications
         for (int i = 0; i < controller.getPatientCount(); i++) {
@@ -255,10 +311,20 @@ public class FileManager {
             doseLogs.append(controller.getLog(i).toLine()).append(System.lineSeparator());
         }
 
+        // Save AI Visual Health Observation records
+        for (int i = 0; i < controller.getHealthImageCount(); i++) {
+            healthRecords.append(controller.getHealthImage(i).toLine())
+                    .append(System.lineSeparator());
+        }
+
         replaceFile(USERS_FILE, users.toString());
         replaceFile(CAREGIVERS_FILE, links.toString());
         replaceFile(MEDICINES_FILE, medicines.toString());
         replaceFile(DOSE_LOG_FILE, doseLogs.toString());
+        if (controller.getHealthImageCount() > 0) {
+            new File(HEALTH_IMAGES_DIR).mkdirs();
+            replaceFile(HEALTH_RECORDS_FILE, healthRecords.toString());
+        }
     }
 
     /**

@@ -125,7 +125,10 @@ public final class GuiTheme {
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(getBackground());
+                // Disabled buttons are painted in muted sage - without this,
+                // a disabled button looked identical to an enabled one and
+                // clicks appeared to be ignored.
+                g2.setColor(isEnabled() ? getBackground() : SAGE);
                 g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC));
                 g2.dispose();
                 super.paintComponent(g);   // text on top

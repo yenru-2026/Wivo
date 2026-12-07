@@ -4,8 +4,7 @@
  */
 public class Compartment {
 
-    /** Matches Patient.MAX_MEDS so a patient's full medicine list always fits
-     *  in one day's compartment (design decision 3). */
+    /** Matches Patient.MAX_MEDS so a patient's full medicine list always fits in one day's compartment (design decision 3). */
     public static final int MAX_MEDS = 20;
 
     private String day;                       // MON, TUE, ...

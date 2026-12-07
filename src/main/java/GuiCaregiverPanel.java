@@ -48,6 +48,8 @@ public class GuiCaregiverPanel extends JPanel {
         card.add(action("Alerts", e -> openAlerts()));
         card.add(action("Dose log", e -> openLogs()));
         card.add(action("Weekly report & AI", e -> openReports()));
+        card.add(action("Health images", e -> openHealthImages()));
+        card.add(action("Health image history", e -> openHealthHistory()));
         add(card);
 
         add(Box.createVerticalStrut(14));
@@ -90,6 +92,22 @@ public class GuiCaregiverPanel extends JPanel {
     private void openAlerts() {
         if (caregiver != null) {
             app.openAlertsFor(caregiver);
+        }
+    }
+
+    /** Opens the health image upload screen (caregiver mode: patient
+     *  dropdown limited to this caregiver's linked patients). */
+    private void openHealthImages() {
+        if (caregiver != null) {
+            app.openHealthImagesFor(caregiver);
+        }
+    }
+
+    /** Opens the health image history (caregiver mode: linked patients only,
+     *  ownership revalidated by the controller on every retrieval). */
+    private void openHealthHistory() {
+        if (caregiver != null) {
+            app.openHealthHistoryFor(caregiver);
         }
     }
 

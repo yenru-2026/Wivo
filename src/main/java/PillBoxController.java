@@ -24,6 +24,9 @@ public class PillBoxController {
     private int caregiverCount = 0;
     private DoseLog[] logs = new DoseLog[1000];
     private int logCount = 0;
+    /** AI Visual Health Observation records (arrays + counter, no Collections). */
+    private HealthImageRecord[] healthImages = new HealthImageRecord[HealthImageRecord.MAX_RECORDS];
+    private int healthImageCount = 0;
 
     private String currentDay = "MON";     // simulated day
     private String currentTime = "08:00";  // simulated time
@@ -63,6 +66,189 @@ public class PillBoxController {
     public int getCaregiverCount() { return caregiverCount; }
     public DoseLog getLog(int index) { return logs[index]; }
     public int getLogCount() { return logCount; }
+
+    /** Storage helpers for AI Visual Health Observation records. */
+    public boolean addHealthImage(HealthImageRecord r) {
+        if (healthImageCount >= healthImages.length) return false;
+        healthImages[healthImageCount] = r;
+        healthImageCount++;
+        return true;
+    }
+
+    public HealthImageRecord getHealthImage(int index) { return healthImages[index]; }
+    public int getHealthImageCount() { return healthImageCount; }
+
+    /** Next free record id: H0001, H0002, ... scanning for gaps, so ids
+     *  stay unique even if a record file line was removed. */
+    public String nextHealthImageId() {
+        for (int n = 1; n <= 9999; n++) {
+            String candidate = String.format("H%04d", n);
+            if (findHealthImage(candidate) == null) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    public HealthImageRecord findHealthImage(String recordId) {
+        for (int i = 0; i < healthImageCount; i++) {
+            if (healthImages[i].getRecordId().equals(recordId)) {
+                return healthImages[i];
+
+            }
+        }
+        return null;
+    }
+
+    /**
+     * CAREGIVER-ONLY: stores a new health image record, enforcing the
+     * workflow where only caregivers upload images. The caregiver must not
+     * be null (a patient session cannot call this) and must own the patient
+     * the record belongs to (looksAfter). Returns an error message on
+     * rejection, or null on success. The primitive addHealthImage() stays
+     * for file loading.
+     */
+    public String saveHealthImageRecord(Caregiver c, HealthImageRecord record) {
+        if (c == null) {
+            return "Only caregivers can upload health images.";
+        }
+        if (!c.looksAfter(record.getPatientId())) {
+            return "This patient is not linked to you, so you cannot upload images for them.";
+        }
+        if (record == null || findHealthImage(record.getRecordId()) != null) {
+            return "Record id " + (record == null ? "?" : record.getRecordId())
+                    + " is already used.";
+        }
+        if (!addHealthImage(record)) {
+            return "The record list is full (max " + HealthImageRecord.MAX_RECORDS + ").";
+        }
+        return null;   // success
+    }
+
+    /**
+     * Returns one patient's health image records as an array (newest first),
+     * for the observation history. OWNERSHIP is revalidated here, not just in
+     * the GUI: caregiver access requires c.looksAfter(patientId); a patient
+     * asking for their own records passes their own id with a null caregiver.
+     * Returns an empty array (never null) when there is no history or no
+     * authorisation. Plain array + counter style, no Collections.
+     */
+    public HealthImageRecord[] getHealthImagesFor(Caregiver c, String patientId) {
+        if (c != null && !c.looksAfter(patientId)) {
+            return new HealthImageRecord[0];
+        }
+        int count = 0;
+        for (int i = 0; i < healthImageCount; i++) {
+            if (healthImages[i].getPatientId().equals(patientId)) {
+                count++;
+            }
+        }
+        HealthImageRecord[] result = new HealthImageRecord[count];
+        int index = 0;
+        for (int i = healthImageCount - 1; i >= 0; i--) {
+            if (healthImages[i].getPatientId().equals(patientId)) {
+                result[index] = healthImages[i];
+                index++;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Runs the AI Visual Health Observation for one stored record, on behalf
+     * of a CAREGIVER (ownership is checked: the caregiver must be linked to
+     * the record's patient): reads the
+     * saved image, sends it (Base64 data URL) with the category and notes to
+     * the vision model via AIHelper.askImage(), stores the reply as the
+     * record's observation, and persists immediately.
+     * On ANY failure the record and its image are left exactly as they were
+     * (the observation simply stays empty); the AIServiceException message
+     * is wrapped in an InvalidInputException for the GUI to display.
+     */
+    public String observeHealthImage(Caregiver c, String recordId)
+            throws InvalidInputException, AIServiceException {
+        // CAREGIVER-ONLY + ownership: AI analysis is requested by the
+        // caregiver; a null caregiver (patient session) is rejected, and the
+        // caregiver must own the patient whose record is being analysed.
+        if (c == null) {
+            throw new InvalidInputException("Only caregivers can request AI visual observations.");
+        }
+        HealthImageRecord record = findHealthImage(recordId);
+        if (record == null) {
+            throw new InvalidInputException("No health image record with id " + recordId + ".");
+        }
+        if (!c.looksAfter(record.getPatientId())) {
+            throw new InvalidInputException(
+                    "This patient is not linked to you, so you cannot analyse their images.");
+        }
+        File imageFile = new File(record.getImagePath());
+        if (!imageFile.exists() || !imageFile.isFile()) {
+            throw new InvalidInputException("The saved image file is missing ("
+                    + record.getImagePath() + ").");
+        }
+        // Read + Base64-encode the stored image.
+        byte[] bytes;
+        try {
+            bytes = java.nio.file.Files.readAllBytes(imageFile.toPath());
+        } catch (IOException e) {
+            throw new InvalidInputException("Could not read the saved image file.");
+        }
+        String mimeType = record.getImagePath().toLowerCase().endsWith(".png")
+                ? "image/png" : "image/jpeg";
+        String base64 = java.util.Base64.getEncoder().encodeToString(bytes);
+
+        // Safety prompt: visible characteristics ONLY, never a diagnosis.
+        String prompt = buildObservationPrompt(record.getCategory(), record.getNotes());
+
+        // Network call (run on a background worker by the GUI).
+        String observation = ai.askImage(prompt, base64, mimeType);
+        ai.logReply(record.getPatientId(), prompt, observation);
+
+        // Success only from here: update the EXISTING record, no duplicate.
+        record.setObservation(observation);
+        files.saveAll(this);
+        return observation;
+    }
+
+    /** Builds the safety-first observation prompt for one category. */
+    private String buildObservationPrompt(String category, String notes) {
+        String focus;
+        if (category.equals("FACE")) {
+            focus = "the apparent skin colour of the face and visible surface appearance "
+                    + "(for example whether the skin looks even, dry or oily)";
+        } else if (category.equals("TONGUE")) {
+            focus = "the visible colour of the tongue, any coating, and surface texture";
+        } else if (category.equals("HANDS")) {
+            focus = "the visible skin appearance of the hands (texture, moisture, visible marks)";
+        } else if (category.equals("FINGERNAILS")) {
+            focus = "the visible colour of the nails and their surface characteristics "
+                    + "(shape, ridges, smoothness)";
+        } else {
+            focus = "the visible surface characteristics of the photographed area";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("You are looking at a photograph of a patient's ").append(category.toLowerCase())
+                .append(" uploaded to a medication reminder app for general wellness tracking. ")
+                .append("Describe ").append(focus).append(". ");
+        if (notes != null && !notes.isEmpty() && !notes.equals("-")) {
+            sb.append("The patient added these notes: \"").append(notes)
+                    .append("\". Take the notes into account only as context. ");
+        }
+        sb.append("\n\nSTRICT RULES you must follow:\n")
+                .append("1. Describe only VISIBLE characteristics in the photo. Do NOT diagnose "
+                        + "any disease or condition. Never claim that pallor proves anaemia, or "
+                        + "that nail appearance proves a nutritional deficiency, or anything similar.\n")
+                .append("2. Do NOT infer or mention ethnicity, identity, age or any personal "
+                        + "characteristics of the person.\n")
+                .append("3. Explain that lighting, camera quality and image conditions can "
+                        + "affect what is visible, so the observations may not be accurate.\n")
+                .append("4. Do NOT give false reassurance. If something looks unusual or "
+                        + "changed, say so neutrally and recommend professional medical "
+                        + "assessment by a doctor.\n")
+                .append("5. Structure the answer in two short sections, clearly separated: "
+                        + "'Visible observations:' then 'Limitations and advice:'. Plain text only.");
+        return sb.toString();
+    }
 
     public Patient findPatient(String id) {
         for (int i = 0; i < patientCount; i++) {
@@ -136,6 +322,10 @@ public class PillBoxController {
             logs[i] = null;
         }
         logCount = 0;
+        for (int i = 0; i < healthImageCount; i++) {
+            healthImages[i] = null;
+        }
+        healthImageCount = 0;
         // 2. Reset the simulated clock.
         currentDay = "MON";
         currentTime = "08:00";
@@ -356,8 +546,7 @@ public class PillBoxController {
         return sb.toString().trim();
     }
 
-    /** Status recorded in the log for this patient's dose (TAKEN, SKIPPED,
-     *  MISSED), or null when the dose has no record yet. */
+    /** Status recorded in the log for this patient's dose (TAKEN, SKIPPED, MISSED), or null when the dose has no record yet. */
     private String loggedStatus(String patientId, String medName, String date, String time) {
         for (int i = 0; i < logCount; i++) {
             DoseLog l = logs[i];
@@ -400,8 +589,7 @@ public class PillBoxController {
                 throw new InvalidInputException(alreadyProcessedMessage(med.getName(), med.getTime(), existing));
             }
             if (!AlarmSchedule.isDueAt(med.getTime(), AlarmSchedule.toMinutes(currentTime))) {
-                throw new InvalidInputException("The dose time " + med.getTime()
-                        + " is not in the current confirmation window (now " + currentTime + ").");
+                throw new InvalidInputException("The dose time " + med.getTime() + " is not in the current confirmation window (now " + currentTime + ").");
             }
             if (med.getStock() == 0) {
                 throw new OutOfStockException(med.getName() + " has no pills left.");
@@ -447,8 +635,7 @@ public class PillBoxController {
                 throw new InvalidInputException(alreadyProcessedMessage(med.getName(), med.getTime(), existing));
             }
             if (!AlarmSchedule.isDueAt(med.getTime(), AlarmSchedule.toMinutes(currentTime))) {
-                throw new InvalidInputException("The dose time " + med.getTime()
-                        + " is not in the current confirmation window (now " + currentTime + ").");
+                throw new InvalidInputException("The dose time " + med.getTime() + " is not in the current confirmation window (now " + currentTime + ").");
             }
             addLog(new DoseLog(p.getId(), med.getName(), date, med.getTime(), "SKIPPED"));
 
@@ -673,8 +860,7 @@ public class PillBoxController {
         }
         Medication med = p.findMedication(medId);
         if (med == null) {
-            throw new MedicationNotFoundException("No medicine with id " + medId
-                    + " for patient " + patientId + ".");
+            throw new MedicationNotFoundException("No medicine with id " + medId + " for patient " + patientId + ".");
         }
         if (quantity <= 0) {
             throw new InvalidInputException("Restock quantity must be a positive whole number.");
