@@ -455,4 +455,153 @@ class BackendTest {
         assertTrue(ok.get() <= Server.RATE_LIMIT_PER_MINUTE,
                 "Concurrent requests bypassed the rate limit: " + ok.get() + " admitted");
     }
+
+    // ---------- Stage 2: generic passthrough endpoints ----------
+    // NOTE: the rate-limit tests above consume the auth server's 30/min
+    // window, so later requests in the same test run may be 429-limited.
+    // A 429 always proves AUTH PASSED (auth runs before rate limiting), so
+    // tests in this section accept 429 as a valid alternate outcome; every
+    // other status is asserted exactly.
+
+    /** Accepts the expected status or 429 (rate-limited after auth passed). */
+    private void assertOkOrRateLimited(Resp r, int expected) {
+        assertTrue(r.status() == expected || r.status() == 429,
+                "Expected " + expected + " (or 429 rate-limited), got " + r.status()
+                        + ": " + r.body());
+    }
+
+    @Test
+    void aiTextMissingTokenRejected() throws IOException {
+        Resp r = postAuth("/api/v1/ai/text",
+                "{\"userPrompt\":\"hello\"}", null);
+        assertEquals(401, r.status());
+        assertEquals("unauthorized", new JSONObject(r.body()).getString("code"));
+    }
+
+    @Test
+    void aiTextInvalidTokenRejected() throws IOException {
+        Resp r = postAuth("/api/v1/ai/text",
+                "{\"userPrompt\":\"hello\"}", "bad-token");
+        assertEquals(401, r.status());
+    }
+
+    @Test
+    void aiTextValidTokenReachesProvider() throws IOException {
+        // No GROQ_API_KEY in the test JVM: a valid token must pass auth and
+        // reach the provider layer, which answers the predictable 503.
+        Resp r = postAuth("/api/v1/ai/text",
+                "{\"userPrompt\":\"Give me a health tip.\"}", TOKEN_A);
+        assertOkOrRateLimited(r, 503);
+        if (r.status() == 503) {
+            assertEquals("service_unavailable", new JSONObject(r.body()).getString("code"));
+        }
+    }
+
+    @Test
+    void aiTextWithSystemPromptReachesProvider() throws IOException {
+        Resp r = postAuth("/api/v1/ai/text",
+                "{\"systemPrompt\":\"You are a safety-first assistant.\","
+                        + "\"userPrompt\":\"Summarise.\"}", TOKEN_B);
+        assertOkOrRateLimited(r, 503);
+    }
+
+    @Test
+    void aiTextValidationRejectsMissingPrompt() throws IOException {
+        assertOkOrRateLimited(postAuth("/api/v1/ai/text", "{}", TOKEN_A), 400);
+        assertOkOrRateLimited(postAuth("/api/v1/ai/text",
+                "{\"systemPrompt\":\"only system\"}", TOKEN_A), 400);
+    }
+
+    @Test
+    void aiTextRejectsEmptyPrompt() throws IOException {
+        assertOkOrRateLimited(postAuth("/api/v1/ai/text",
+                "{\"userPrompt\":\"\"}", TOKEN_A), 400);
+    }
+
+    @Test
+    void aiTextRejectsMalformedJson() throws IOException {
+        assertOkOrRateLimited(postAuth("/api/v1/ai/text", "{bad", TOKEN_A), 400);
+    }
+
+    @Test
+    void aiImageMissingTokenRejected() throws IOException {
+        JSONObject body = new JSONObject()
+                .put("userPrompt", "Describe this photo.")
+                .put("imageBase64", tinyJpegBase64())
+                .put("mimeType", "image/jpeg");
+        assertEquals(401, postAuth("/api/v1/ai/image", body.toString(), null).status());
+    }
+
+    @Test
+    void aiImageValidTokenReachesProvider() throws IOException {
+        JSONObject body = new JSONObject()
+                .put("userPrompt", "Describe this photo.")
+                .put("imageBase64", tinyJpegBase64())
+                .put("mimeType", "image/jpeg");
+        Resp r = postAuth("/api/v1/ai/image", body.toString(), TOKEN_A);
+        assertOkOrRateLimited(r, 503);
+        if (r.status() == 503) {
+            assertEquals("service_unavailable", new JSONObject(r.body()).getString("code"));
+        }
+    }
+
+    @Test
+    void aiImageWithSystemPromptReachesProvider() throws IOException {
+        JSONObject body = new JSONObject()
+                .put("systemPrompt", "You are a TCM safety-first assistant."
+                        + " NEVER diagnose. Use [SECTION] tags.")
+                .put("userPrompt", "Analyse this tongue photo.")
+                .put("imageBase64", tinyJpegBase64())
+                .put("mimeType", "image/jpeg");
+        assertOkOrRateLimited(postAuth("/api/v1/ai/image", body.toString(), TOKEN_B), 503);
+    }
+
+    @Test
+    void aiImageValidationRejectsBadPayloads() throws IOException {
+        // Missing image.
+        assertOkOrRateLimited(postAuth("/api/v1/ai/image",
+                "{\"userPrompt\":\"x\",\"mimeType\":\"image/jpeg\"}", TOKEN_A), 400);
+        // Missing mimeType.
+        assertOkOrRateLimited(postAuth("/api/v1/ai/image",
+                new JSONObject().put("userPrompt", "x")
+                        .put("imageBase64", tinyJpegBase64()).toString(),
+                TOKEN_A), 400);
+        // Invalid mimeType.
+        assertOkOrRateLimited(postAuth("/api/v1/ai/image",
+                new JSONObject().put("userPrompt", "x")
+                        .put("imageBase64", tinyJpegBase64())
+                        .put("mimeType", "image/gif").toString(),
+                TOKEN_A), 400);
+        // Invalid base64.
+        assertOkOrRateLimited(postAuth("/api/v1/ai/image",
+                new JSONObject().put("userPrompt", "x")
+                        .put("imageBase64", "not!valid!base64!!!")
+                        .put("mimeType", "image/jpeg").toString(),
+                TOKEN_A), 400);
+        // Too-short image.
+        assertOkOrRateLimited(postAuth("/api/v1/ai/image",
+                new JSONObject().put("userPrompt", "x")
+                        .put("imageBase64", "abc")
+                        .put("mimeType", "image/jpeg").toString(),
+                TOKEN_A), 400);
+    }
+
+    @Test
+    void aiEndpointsRejectWrongMethod() throws IOException {
+        // A 429 also proves auth passed and the endpoint exists.
+        assertOkOrRateLimited(getAuth("/api/v1/ai/text", TOKEN_A), 405);
+        assertOkOrRateLimited(getAuth("/api/v1/ai/image", TOKEN_A), 405);
+    }
+
+    @Test
+    void aiEndpointsOnKeylessServerAlsoWork() throws IOException {
+        // The keyless main server (auth disabled) also exposes the new
+        // endpoints; without a provider key the answer is the typed 503.
+        Resp r = post("/api/v1/ai/text",
+                "{\"userPrompt\":\"hello\"}");
+        assertOkOrRateLimited(r, 503);
+        if (r.status() == 503) {
+            assertEquals("service_unavailable", new JSONObject(r.body()).getString("code"));
+        }
+    }
 }

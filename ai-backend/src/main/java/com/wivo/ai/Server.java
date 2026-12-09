@@ -78,6 +78,11 @@ public class Server {
         http.createContext("/api/v1/reports/tip", ex -> safeHandle(ex, this::handleTip));
         http.createContext("/api/v1/reports/summary", ex -> safeHandle(ex, this::handleSummary));
         http.createContext("/api/v1/tcm/analyze", ex -> safeHandle(ex, this::handleTcmAnalyze));
+        // Generic authenticated passthrough endpoints (Stage 2): the client
+        // supplies its own prompts (incl. system prompts); the provider and
+        // models stay server-side. Prompts are forwarded VERBATIM.
+        http.createContext("/api/v1/ai/text", ex -> safeHandle(ex, this::handleAiText));
+        http.createContext("/api/v1/ai/image", ex -> safeHandle(ex, this::handleAiImage));
         // Everything else -> 404 JSON.
         http.createContext("/", ex -> safeHandle(ex, this::handleNotFound));
     }
@@ -276,7 +281,59 @@ public class Server {
     private void handleNotFound(HttpExchange ex) throws IOException {
         sendJson(ex, 404, Json.error("not_found",
                 "Unknown endpoint. Use /api/v1/reports/tip, /api/v1/reports/summary,"
-                + " /api/v1/tcm/analyze or /health."));
+                + " /api/v1/tcm/analyze, /api/v1/ai/text, /api/v1/ai/image or /health."));
+    }
+
+    // ---------- Stage 2: generic authenticated passthrough endpoints ----------
+
+    /**
+     * POST /api/v1/ai/text - generic text passthrough.
+     * Body: {"userPrompt": "...", "systemPrompt": "..." (optional)}.
+     * The prompt is forwarded VERBATIM (the client owns prompt content,
+     * including safety rules); the provider and model stay server-side.
+     */
+    private void handleAiText(HttpExchange ex) throws Exception {
+        requirePost(ex);
+        org.json.JSONObject req = readJsonBody(ex);
+        String userPrompt = requireString(req, "userPrompt", 1, 32000);
+        String systemPrompt = optionalString(req, "systemPrompt", 0, 32000);
+        String text = (systemPrompt == null || systemPrompt.isEmpty())
+                ? groq.ask(userPrompt)
+                : groq.askWithSystem(systemPrompt, userPrompt);
+        sendOk(ex, text);
+    }
+
+    /**
+     * POST /api/v1/ai/image - generic vision passthrough.
+     * Body: {"userPrompt": "...", "systemPrompt": "..." (optional),
+     *        "imageBase64": "...", "mimeType": "image/jpeg"|"image/png"}.
+     * Prompt content (incl. TCM safety rules and [SECTION] output
+     * requirements) is forwarded verbatim; the vision model stays
+     * server-side and clients cannot choose models.
+     */
+    private void handleAiImage(HttpExchange ex) throws Exception {
+        requirePost(ex);
+        org.json.JSONObject req = readJsonBody(ex);
+        String userPrompt = requireString(req, "userPrompt", 1, 32000);
+        String systemPrompt = optionalString(req, "systemPrompt", 0, 32000);
+        String imageBase64 = requireBase64Image(req);
+        String mimeType = requireMimeType(req);
+        String text = (systemPrompt == null || systemPrompt.isEmpty())
+                ? groq.askImage(userPrompt, imageBase64, mimeType)
+                : groq.askImageWithSystem(systemPrompt, userPrompt, imageBase64, mimeType);
+        sendOk(ex, text);
+    }
+
+    /** Accepts only image/jpeg and image/png. */
+    private String requireMimeType(org.json.JSONObject req) throws IOException {
+        if (!req.has("mimeType")) {
+            throw badField("Missing required field: mimeType");
+        }
+        String mime = req.optString("mimeType", "").trim().toLowerCase();
+        if (!"image/jpeg".equals(mime) && !"image/png".equals(mime)) {
+            throw badField("Field 'mimeType' must be image/jpeg or image/png.");
+        }
+        return mime;
     }
 
     // ---------- validation helpers ----------

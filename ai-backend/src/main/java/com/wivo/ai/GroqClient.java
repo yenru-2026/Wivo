@@ -57,6 +57,16 @@ class GroqClient {
         return postAndExtract(body.toString());
     }
 
+    /** System + user text request, like AIHelper.askWithSystem(). */
+    String askWithSystem(String systemPrompt, String userPrompt) {
+        JSONObject body = new JSONObject()
+                .put("model", TEXT_MODEL)
+                .put("messages", new JSONArray()
+                        .put(new JSONObject().put("role", "system").put("content", systemPrompt))
+                        .put(new JSONObject().put("role", "user").put("content", userPrompt)));
+        return postAndExtract(body.toString());
+    }
+
     /** Vision request (text part + base64 data-URL image part), like AIHelper.askImage(). */
     String askImage(String prompt, String imageBase64, String mimeType) {
         JSONObject body = new JSONObject()
@@ -73,7 +83,25 @@ class GroqClient {
         return postAndExtract(body.toString());
     }
 
-    // ---------- transport (shared by both request shapes) ----------
+    /** Vision request with a system instruction, like AIHelper.askImageWithSystem(). */
+    String askImageWithSystem(String systemPrompt, String userPrompt,
+                              String imageBase64, String mimeType) {
+        JSONObject body = new JSONObject()
+                .put("model", VISION_MODEL)
+                .put("messages", new JSONArray()
+                        .put(new JSONObject().put("role", "system").put("content", systemPrompt))
+                        .put(new JSONObject().put("role", "user")
+                                .put("content", new JSONArray()
+                                        .put(new JSONObject().put("type", "text")
+                                                .put("text", userPrompt))
+                                        .put(new JSONObject().put("type", "image_url")
+                                                .put("image_url", new JSONObject()
+                                                        .put("url", "data:" + mimeType
+                                                                + ";base64," + imageBase64))))));
+        return postAndExtract(body.toString());
+    }
+
+    // ---------- transport (shared by all request shapes) ----------
 
     private String postAndExtract(String body) {
         try {

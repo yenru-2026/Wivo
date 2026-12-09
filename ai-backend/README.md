@@ -8,8 +8,20 @@ individual AI API keys.
 POST /api/v1/reports/tip      weekly adherence tip        (text model)
 POST /api/v1/reports/summary  weekly caregiver summary     (text model)
 POST /api/v1/tcm/analyze      TCM health image observation (vision model)
+POST /api/v1/ai/text          generic text passthrough     (client-owned prompts)
+POST /api/v1/ai/image         generic vision passthrough   (client-owned prompts)
 GET  /health                  liveness check (authenticated)
 ```
+
+The two `/api/v1/ai/*` endpoints are the **Stage 2 integration endpoints**:
+the Wivo client (`AIHelper`) sends its own `userPrompt` (+ optional
+`systemPrompt`; images as `imageBase64` + `mimeType`) and the backend
+forwards it **verbatim** to the provider with server-side model selection.
+This lets Wivo's six AI call paths (weekly tip, summary, habit tips, health
+image observation, TCM image analysis with its 10-rule safety system
+prompt, TCM consultation) work through the central backend while prompts
+and safety rules stay client-owned and unchanged. Clients can NOT choose
+provider models. The three typed endpoints remain available.
 
 ## Models (server-side, the point of centralisation)
 
@@ -256,21 +268,38 @@ User=wivo
 WantedBy=multi-user.target
 ```
 
-## How the Wivo Java AIHelper will connect (next stage - not implemented yet)
+## How the Wivo Java AIHelper connects (Stage 2 - IMPLEMENTED)
 
-Wivo's `AIHelper.ask/askImage` keep their signatures; their bodies change
-from direct Groq calls to POSTs against this service, sending the
-`X-API-Key` header from a client-side `config.txt` entry:
+Wivo's `AIHelper` routes all six AI call paths through this backend when
+`WIVO_AI_BACKEND_URL` + `WIVO_AI_BACKEND_KEY` are configured (env vars or
+client `config.txt`). All public method signatures are unchanged:
 
-| Wivo call | Backend endpoint |
-|---|---|
-| `getWeeklyTip(patientId, taken, missed, skipped)` | `POST /api/v1/reports/tip` with `{taken,missed,skipped}` |
-| `ask(summary prompt)` (getAISummaryText) | `POST /api/v1/reports/summary` with `{patientName,taken,missed,skipped}` |
-| `askImage(prompt, base64, mime)` (observeHealthImage) | `POST /api/v1/tcm/analyze` with `{category,notes,imageBase64}` |
+| Wivo call | Method | Backend endpoint |
+|---|---|---|
+| Weekly report tip | `getWeeklyTip` -> `ask` | `POST /api/v1/ai/text` `{userPrompt}` |
+| Weekly summary | `ask` | `POST /api/v1/ai/text` `{userPrompt}` |
+| Patient habit tips | `ask` | `POST /api/v1/ai/text` `{userPrompt}` |
+| Health image observation | `askImage` | `POST /api/v1/ai/image` `{userPrompt,imageBase64,mimeType}` |
+| TCM image analysis | `askImageWithSystem` | `POST /api/v1/ai/image` `{systemPrompt,userPrompt,imageBase64,mimeType}` |
+| TCM consultation | `askWithSystem` | `POST /api/v1/ai/text` `{systemPrompt,userPrompt}` |
 
-Client `config.txt` gains `AI_BACKEND_URL` and `AI_CLIENT_KEY`; the Groq
-key entries become unnecessary on client machines. Reply mapping:
-`{"status":"ok","text":...}` -> method return value; error JSON ->
-`AIServiceException(message)` so existing fallback behaviour is preserved.
-**No Wivo files have been modified yet** - integration happens only after
-approval.
+Client configuration (normal distributed users need ONLY these two values):
+
+```
+# Wivo config.txt (or environment variables)
+AI_BACKEND_URL=http://localhost:8080
+AI_BACKEND_KEY=<one of the server's WIVO_CLIENT_KEYS tokens>
+```
+
+No `API_KEY`, `MODEL` or `VISION_MODEL` is needed on client machines. The
+direct-Groq path (`WIVO_AI_API_KEY` etc.) remains available for developer
+testing ONLY; there is **no silent fallback** - if the backend is
+configured but unreachable, `AIServiceException` propagates and the
+existing GUI fallbacks (demo mode, offline messages) take over.
+
+Reply mapping (implemented in `AIHelper.postToBackend`):
+`{"status":"ok","text":...}` -> method return value; 401 -> "backend
+rejected the client key"; 429 -> "rate limit reached"; 503 -> "backend not
+configured"; other errors -> `AIServiceException` with the backend's
+message. `isConfigured()` returns true in backend mode, so the TCM
+assistant's API-status banner and demo-mode logic work unchanged.
