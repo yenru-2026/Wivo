@@ -7,7 +7,6 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
@@ -31,38 +30,85 @@ public class AIHelper {
     private String model = "";
     private String visionModel = "";
 
-    /** Reads config.txt. Throws AIServiceException if the file or key is missing. */
+    /**
+     * Reads AI configuration from environment variables first (keeps API keys
+     * outside source code), then falls back to config.txt for values not set
+     * in the environment. Supported environment variables:
+     *   WIVO_AI_API_KEY, WIVO_AI_API_URL, WIVO_AI_MODEL, WIVO_AI_VISION_MODEL
+     * Throws AIServiceException if the API key or URL is still missing.
+     */
     private void loadConfig() throws AIServiceException {
-        try (BufferedReader br = new BufferedReader(new FileReader("config.txt"))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                int eq = line.indexOf('=');
-                if (eq < 0) continue;
-                String key = line.substring(0, eq).trim();
-                String value = line.substring(eq + 1).trim();
-                if (key.equals("API_KEY")) apiKey = value;
-                else if (key.equals("API_URL")) apiUrl = value;
-                else if (key.equals("MODEL")) model = value;
-                else if (key.equals("VISION_MODEL")) visionModel = value;
+        apiKey = readEnv("WIVO_AI_API_KEY");
+        apiUrl = readEnv("WIVO_AI_API_URL");
+        model = readEnv("WIVO_AI_MODEL");
+        visionModel = readEnv("WIVO_AI_VISION_MODEL");
+
+        File configFile = new File("config.txt");
+        if (configFile.exists() && configFile.isFile()) {
+            try (BufferedReader br = new BufferedReader(new FileReader(configFile))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    int eq = line.indexOf('=');
+                    if (eq < 0) continue;
+                    String key = line.substring(0, eq).trim();
+                    String value = line.substring(eq + 1).trim();
+                    if (key.equals("API_KEY") && apiKey.isEmpty()) apiKey = value;
+                    else if (key.equals("API_URL") && apiUrl.isEmpty()) apiUrl = value;
+                    else if (key.equals("MODEL") && model.isEmpty()) model = value;
+                    else if (key.equals("VISION_MODEL") && visionModel.isEmpty()) visionModel = value;
+                }
+            } catch (IOException e) {
+                if (apiKey.isEmpty() || apiUrl.isEmpty()) {
+                    throw new AIServiceException("Could not read config.txt");
+                }
             }
-        } catch (IOException e) {
-            throw new AIServiceException("config.txt not found");
         }
+
         if (apiKey.isEmpty() || apiKey.equals("your_key_here") || apiUrl.isEmpty()) {
-            throw new AIServiceException("API key or URL not set in config.txt");
+            throw new AIServiceException(
+                    "AI API key or URL not configured. Set WIVO_AI_API_KEY / WIVO_AI_API_URL "
+                    + "environment variables or configure config.txt.");
+        }
+        if (model.isEmpty()) {
+            model = "openai/gpt-oss-120b";
         }
         // Default only when the key is absent, so the vision model stays
-        // configurable via config.txt without code changes.
+        // configurable via environment variables or config.txt without code changes.
         if (visionModel.isEmpty()) {
             visionModel = "qwen/qwen3.8-27b";
+        }
+    }
+
+    private static String readEnv(String name) {
+        String val = System.getenv(name);
+        return val == null ? "" : val.trim();
+    }
+
+    /** Returns true if an API key and URL are currently available via env or config.txt. */
+    public boolean isConfigured() {
+        try {
+            loadConfig();
+            return true;
+        } catch (AIServiceException e) {
+            return false;
         }
     }
 
     /** Sends the prompt to the AI and returns the reply text. */
     public String ask(String prompt) throws AIServiceException {
         loadConfig();
-        String body = "{\"model\":\"" + model + "\",\"messages\":[{\"role\":\"user\","
+        String body = "{\"model\":\"" + escape(model) + "\",\"messages\":[{\"role\":\"user\","
                 + "\"content\":\"" + escape(prompt) + "\"}]}";
+        return postAndExtract(body);
+    }
+
+    /** Sends a system + user prompt pair to the text AI model. */
+    public String askWithSystem(String systemPrompt, String userPrompt) throws AIServiceException {
+        loadConfig();
+        String body = "{\"model\":\"" + escape(model) + "\",\"messages\":["
+                + "{\"role\":\"system\",\"content\":\"" + escape(systemPrompt) + "\"},"
+                + "{\"role\":\"user\",\"content\":\"" + escape(userPrompt) + "\"}"
+                + "]}";
         return postAndExtract(body);
     }
 
@@ -80,12 +126,28 @@ public class AIHelper {
     public String askImage(String prompt, String imageBase64, String mimeType)
             throws AIServiceException {
         loadConfig();
-        String body = "{\"model\":\"" + visionModel + "\",\"messages\":[{\"role\":\"user\","
+        String body = "{\"model\":\"" + escape(visionModel) + "\",\"messages\":[{\"role\":\"user\","
                 + "\"content\":["
                 + "{\"type\":\"text\",\"text\":\"" + escape(prompt) + "\"},"
                 + "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:" + mimeType
                 + ";base64," + imageBase64 + "\"}}"
                 + "]}]}";
+        return postAndExtract(body);
+    }
+
+    /** Sends a system instruction + image + user prompt to the VISION model. */
+    public String askImageWithSystem(String systemPrompt, String userPrompt,
+                                     String imageBase64, String mimeType)
+            throws AIServiceException {
+        loadConfig();
+        String body = "{\"model\":\"" + escape(visionModel) + "\",\"messages\":["
+                + "{\"role\":\"system\",\"content\":\"" + escape(systemPrompt) + "\"},"
+                + "{\"role\":\"user\",\"content\":["
+                + "{\"type\":\"text\",\"text\":\"" + escape(userPrompt) + "\"},"
+                + "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:" + mimeType
+                + ";base64," + imageBase64 + "\"}}"
+                + "]}"
+                + "]}";
         return postAndExtract(body);
     }
 
@@ -95,13 +157,14 @@ public class AIHelper {
      *  text. Shared by every AI request so HTTP handling, timeouts and error
      *  handling exist exactly once. */
     private String postAndExtract(String body) throws AIServiceException {
+        HttpURLConnection conn = null;
         try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(apiUrl).openConnection();
+            conn = (HttpURLConnection) java.net.URI.create(apiUrl).toURL().openConnection();
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("Authorization", "Bearer " + apiKey);
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(30000);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(45000);
             conn.setDoOutput(true);
 
             try (OutputStream os = conn.getOutputStream()) {
@@ -118,11 +181,17 @@ public class AIHelper {
                 }
             }
             if (code < 200 || code >= 300) {
-                throw new AIServiceException("AI service returned error " + code);
+                throw new AIServiceException("AI service returned HTTP error " + code);
             }
             return extractContent(sb.toString());
+        } catch (IllegalArgumentException e) {
+            throw new AIServiceException("Invalid AI API URL configured.");
         } catch (IOException e) {
-            throw new AIServiceException("cannot reach the AI service");
+            throw new AIServiceException("Cannot reach the AI service (" + e.getMessage() + ")");
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
         }
     }
 
@@ -140,16 +209,18 @@ public class AIHelper {
 
     /** Removes '|' and line breaks so each log record stays on one line. */
     private String clean(String s) {
+        if (s == null) return "";
         return s.replace("|", " ").replace("\r", " ").replace("\n", " ");
     }
 
     /** Makes text safe to place inside a JSON string. */
     private String escape(String s) {
+        if (s == null) return "";
         return s.replace("\\", "\\\\").replace("\"", "\\\"")
                 .replace("\n", "\\n").replace("\r", "").replace("\t", " ");
     }
 
-    /** Finds the first "content":"..." in the reply and returns the text inside. */
+    /** Finds the first "content":"..." in the reply and returns the decoded text inside. */
     private String extractContent(String json) throws AIServiceException {
         int idx = json.indexOf("\"content\"");
         if (idx < 0) throw new AIServiceException("unexpected reply from AI");
@@ -162,7 +233,18 @@ public class AIHelper {
             if (c == '\\' && i + 1 < json.length()) {
                 char n = json.charAt(++i);
                 if (n == 'n') out.append('\n');
-                else out.append(n);
+                else if (n == 'r') out.append('\r');
+                else if (n == 't') out.append('\t');
+                else if (n == 'u' && i + 4 < json.length()) {
+                    String hex = json.substring(i + 1, i + 5);
+                    try {
+                        out.append((char) Integer.parseInt(hex, 16));
+                        i += 4;
+                    } catch (NumberFormatException ex) {
+                        out.append("\\u").append(hex);
+                        i += 4;
+                    }
+                } else out.append(n);
             } else if (c == '"') {
                 return out.toString();
             } else {
@@ -170,23 +252,6 @@ public class AIHelper {
             }
         }
         throw new AIServiceException("unexpected reply from AI");
-    }
-
-    public String getMissedDoseAdvice(String patientId, String medName, int hoursLate) throws AIServiceException {
-        String prompt = "I am taking " + medName + " and missed my dose by " + hoursLate
-                + " hours. Should I take it now or wait for the next dose? "
-                + "Answer in one short plain sentence without formatting.";
-        String reply = ask(prompt);
-        logReply(patientId, prompt, reply);
-        return reply;
-    }
-
-    public String getFoodWarning(String patientId, String medName) throws AIServiceException {
-        String prompt = "List up to 3 foods or drinks to avoid when taking " + medName
-                + ". Reply as a short comma-separated list, or 'None'.";
-        String reply = ask(prompt);
-        logReply(patientId, prompt, reply);
-        return reply;
     }
 
     public String getWeeklyTip(String patientId, int taken, int missed, int skipped) throws AIServiceException {

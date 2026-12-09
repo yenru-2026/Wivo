@@ -1,6 +1,7 @@
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import javax.swing.BorderFactory;
@@ -12,13 +13,15 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
 /**
- * Main application window for the Smart Pill Box GUI (GUI phase, Member 1).
+ * Main application window for Wivo (Smart Pill Box Simulator).
  *
- * Owns ONE PillBoxController (the same backend the console uses - untouched)
- * and switches screens with a CardLayout. Pure navigation and presentation:
- * every action goes through existing controller methods.
- * The simulated-time functions live in the caregiver dashboard (and the
- * shared clock strip); the standalone clock screen was retired.
+ * Owns ONE PillBoxController and switches screens cleanly inside a single
+ * CardLayout without spawning duplicate windows. Provides:
+ *  - Visible-card-aware preferred sizing so shorter screens (e.g. Dose History,
+ *    Result, Login, Register) never stretch vertically or hide their Back button.
+ *  - Plain-array navigation history stack (zero Java Collections) with role-aware
+ *    goBack() so every secondary screen returns to its true caller.
+ *  - Automatic scroll-to-top on every screen transition.
  */
 public class GuiMain {
 
@@ -35,8 +38,15 @@ public class GuiMain {
     public static final String LOGS = "LOGS";
     public static final String HEALTH = "HEALTH";
     public static final String HEALTH_HISTORY = "HEALTH_HISTORY";
+    public static final String TCM_ASSISTANT = "TCM_ASSISTANT";
+    public static final String TCM_HISTORY = "TCM_HISTORY";
 
-    /** The role screens + shared result/sim-time/stock/alerts/logs pages. */
+    private final PillBoxController controller = new PillBoxController();
+
+    /** Screens registered in CardLayout. */
+    private final GuiWelcomePanel welcomePanel = new GuiWelcomePanel(this);
+    private final GuiLoginPanel loginPanel = new GuiLoginPanel(this);
+    private final GuiRegisterPanel registerPanel = new GuiRegisterPanel(this);
     private final GuiPatientPanel patientPanel = new GuiPatientPanel(this);
     private final GuiCaregiverPanel caregiverPanel = new GuiCaregiverPanel(this);
     private final GuiReportsPanel reportsPanel = new GuiReportsPanel(this);
@@ -47,50 +57,101 @@ public class GuiMain {
     private final GuiLogsPanel logsPanel = new GuiLogsPanel(this);
     private final GuiHealthImagePanel healthImagePanel = new GuiHealthImagePanel(this);
     private final GuiHealthHistoryPanel healthHistoryPanel = new GuiHealthHistoryPanel(this);
+    private final GuiTCMAssistantPanel tcmAssistantPanel = new GuiTCMAssistantPanel(this);
+    private final GuiTCMHistoryPanel tcmHistoryPanel = new GuiTCMHistoryPanel(this);
 
-    private final PillBoxController controller = new PillBoxController();
     private final CardLayout cards = new CardLayout();
-    private final JPanel screenHolder = new JPanel(cards);
-    private final JFrame frame = new JFrame("Smart Pill Box Simulator");
 
-    /** Status strip at the bottom: shows the simulated day/time everywhere.
-     *  Filled by refreshClock() during startup - never a hardcoded default. */
+    /**
+     * Card holder that reports ONLY the currently visible card's preferred size.
+     * Prevents tall cards (like Patient Dashboard) from forcing shorter screens
+     * (like Dose History / Result / Stock / Alerts) to stretch and push their
+     * Back buttons below the visible viewport.
+     */
+    private final JPanel screenHolder = new JPanel(cards) {
+        @Override
+        public Dimension getPreferredSize() {
+            Component[] children = getComponents();
+            for (int i = 0; i < children.length; i++) {
+                if (children[i].isVisible()) {
+                    Dimension d = children[i].getPreferredSize();
+                    java.awt.Insets ins = getInsets();
+                    return new Dimension(d.width + ins.left + ins.right,
+                            d.height + ins.top + ins.bottom);
+                }
+            }
+            return super.getPreferredSize();
+        }
+    };
+
+    private JScrollPane mainScroll;
+    private final JFrame frame = new JFrame("Wivo - Smart Pill Box");
+
+    /** Active session + selected caregiver patient + plain-array navigation stack. */
+    private User activeUser;
+    private String selectedCaregiverPatientId;
+    private String currentScreen = WELCOME;
+    private final String[] navStack = new String[64];
+    private int navDepth = 0;
+
+    /** Header session badge & bottom simulated clock strip. */
+    private final JLabel sessionPill = GuiTheme.pillBadge(
+            "Guest", GuiTheme.PRIMARY_LIGHT, GuiTheme.TEXT_MUTED);
     private final JLabel clockLabel = new JLabel(" ", SwingConstants.CENTER);
 
     public GuiMain() {
-        controller.initialize();          // loads data files / demo accounts / saved time
+        controller.initialize();
         buildFrame();
     }
 
     private void buildFrame() {
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        frame.setPreferredSize(new Dimension(620, 660));
-        frame.setMinimumSize(new Dimension(480, 520));
+        frame.setPreferredSize(new Dimension(760, 740));
+        frame.setMinimumSize(new Dimension(560, 560));
         frame.getContentPane().setBackground(GuiTheme.BACKGROUND);
 
-        // ---- top banner ----
+        // ---- top banner (CalmBox Clinical Calm light header) ----
         JPanel banner = new JPanel(new BorderLayout());
-        banner.setBackground(GuiTheme.PRIMARY);
-        banner.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
-        JLabel appTitle = new JLabel("Smart Pill Box Simulator");
-        appTitle.setFont(GuiTheme.HEADER_FONT);
-        appTitle.setForeground(Color.WHITE);
-        banner.add(appTitle, BorderLayout.WEST);
+        banner.setBackground(GuiTheme.CARD);
+        banner.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, GuiTheme.BORDER),
+                BorderFactory.createEmptyBorder(12, 20, 12, 20)));
+
+        JPanel brandLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        brandLeft.setOpaque(false);
+        brandLeft.add(new JLabel(GuiTheme.brandIcon()));
+        JLabel appTitle = new JLabel("Wivo");
+        appTitle.setFont(GuiTheme.TITLE_FONT);
+        appTitle.setForeground(GuiTheme.TEXT_DARK);
+        brandLeft.add(appTitle);
+        brandLeft.add(GuiTheme.pillBadge("Smart Pill Box",
+                new Color(0xE1, 0xF0, 0xEF), GuiTheme.PRIMARY));
+        banner.add(brandLeft, BorderLayout.WEST);
+
+        JPanel brandRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 6));
+        brandRight.setOpaque(false);
+        sessionPill.setVisible(false);
+        brandRight.add(sessionPill);
+        banner.add(brandRight, BorderLayout.EAST);
 
         // ---- bottom clock strip ----
-        JPanel statusBar = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 6));
-        statusBar.setBackground(GuiTheme.PRIMARY_LIGHT);
+        JPanel statusBar = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 7));
+        statusBar.setBackground(GuiTheme.CARD);
+        statusBar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, GuiTheme.BORDER));
         clockLabel.setFont(GuiTheme.BODY_FONT);
-        clockLabel.setForeground(GuiTheme.PRIMARY_DARK);
-        statusBar.add(new JLabel("Simulated time:") {{ setFont(GuiTheme.SMALL_FONT); setForeground(GuiTheme.TEXT_MUTED); }});
+        clockLabel.setForeground(GuiTheme.PRIMARY);
+        JLabel clockCaption = new JLabel("Simulated time:");
+        clockCaption.setFont(GuiTheme.SMALL_FONT);
+        clockCaption.setForeground(GuiTheme.TEXT_MUTED);
+        statusBar.add(clockCaption);
         statusBar.add(clockLabel);
 
         // ---- screens as cards ----
         screenHolder.setBackground(GuiTheme.BACKGROUND);
-        screenHolder.setBorder(BorderFactory.createEmptyBorder(14, 14, 8, 14));
-        screenHolder.add(new GuiWelcomePanel(this), WELCOME);
-        screenHolder.add(new GuiLoginPanel(this), LOGIN);
-        screenHolder.add(new GuiRegisterPanel(this), REGISTER);
+        screenHolder.setBorder(BorderFactory.createEmptyBorder(14, 16, 12, 16));
+        screenHolder.add(welcomePanel, WELCOME);
+        screenHolder.add(loginPanel, LOGIN);
+        screenHolder.add(registerPanel, REGISTER);
         screenHolder.add(patientPanel, PATIENT);
         screenHolder.add(caregiverPanel, CAREGIVER);
         screenHolder.add(reportsPanel, REPORTS);
@@ -101,22 +162,21 @@ public class GuiMain {
         screenHolder.add(logsPanel, LOGS);
         screenHolder.add(healthImagePanel, HEALTH);
         screenHolder.add(healthHistoryPanel, HEALTH_HISTORY);
+        screenHolder.add(tcmAssistantPanel, TCM_ASSISTANT);
+        screenHolder.add(tcmHistoryPanel, TCM_HISTORY);
 
-        // Wrap the cards in a scroll pane: at small window sizes the screens
-        // scroll vertically (and horizontally only when truly necessary)
-        // instead of clipping, and the clock strip stays visible.
-        JScrollPane scroll = new JScrollPane(screenHolder);
-        scroll.setBorder(null);
-        scroll.setBackground(GuiTheme.BACKGROUND);
-        scroll.getVerticalScrollBar().setUnitIncrement(16);
-        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-        scroll.getHorizontalScrollBar().setUnitIncrement(16);
+        mainScroll = new JScrollPane(screenHolder);
+        mainScroll.setBorder(null);
+        mainScroll.setBackground(GuiTheme.BACKGROUND);
+        mainScroll.getViewport().setBackground(GuiTheme.BACKGROUND);
+        mainScroll.getVerticalScrollBar().setUnitIncrement(16);
+        mainScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        mainScroll.getHorizontalScrollBar().setUnitIncrement(16);
 
         frame.add(banner, BorderLayout.NORTH);
-        frame.add(scroll, BorderLayout.CENTER);
+        frame.add(mainScroll, BorderLayout.CENTER);
         frame.add(statusBar, BorderLayout.SOUTH);
 
-        // Save data on window close - same guarantee the console exit gives.
         frame.addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
             public void windowClosing(java.awt.event.WindowEvent e) {
@@ -126,45 +186,192 @@ public class GuiMain {
         });
 
         frame.pack();
-        frame.setLocationRelativeTo(null);   // centre on screen
-
-        // Sync the clock strip with the controller state loaded by initialize()
-        // (data/settings.txt), instead of leaving the construction-time default
-        // "MON 08:00" on screen until the first navigation happens.
+        frame.setLocationRelativeTo(null);
         refreshClock();
     }
 
-    // ---------- navigation API used by all screens ----------
+    // ---------- navigation API (plain-array history stack, role-aware) ----------
 
-    /** Shows the card registered under the given name. */
+    /** Navigates to the named card, pushing the current screen onto the history stack. */
     public void showScreen(String name) {
+        navigateTo(name, true);
+    }
+
+    /** Internal navigator controlling whether the previous screen is recorded on the stack. */
+    private void navigateTo(String name, boolean pushHistory) {
+        if (name == null) {
+            return;
+        }
+        // Reset stack when landing on a root screen (Welcome / Patient / Caregiver)
+        if (WELCOME.equals(name) || PATIENT.equals(name) || CAREGIVER.equals(name)) {
+            clearHistory();
+        } else if (pushHistory && currentScreen != null && !currentScreen.equals(name)) {
+            pushHistory(currentScreen);
+        }
+
+        currentScreen = name;
         cards.show(screenHolder, name);
         refreshClock();
-        // The patient dashboard's Medication Status depends on the simulated
-        // clock; refresh it whenever the dashboard is shown (covers time
-        // changes, missed-dose simulations and account switches).
+
+        // Refresh stateful panels on entry so no stale data is shown
         if (PATIENT.equals(name)) {
             patientPanel.refreshStatus();
-        }
-        // The Simulated Time Setting screen shows the live clock; refresh it
-        // whenever it is opened.
-        if (SIMTIME.equals(name)) {
+        } else if (CAREGIVER.equals(name)) {
+            caregiverPanel.refreshSummary();
+        } else if (SIMTIME.equals(name)) {
             simTimePanel.refresh();
+        } else if (REGISTER.equals(name)) {
+            registerPanel.refresh();
+        } else if (LOGIN.equals(name)) {
+            loginPanel.resetToRoleSelection();
+        }
+
+        screenHolder.revalidate();
+        screenHolder.repaint();
+        scrollToTop();
+    }
+
+    /**
+     * Returns to the previous screen in the navigation history stack.
+     * Falls back cleanly to the logged-in user's role dashboard (or WELCOME)
+     * if the stack is empty or a screen is no longer valid for the active role.
+     */
+    public void goBack() {
+        String target = popHistory();
+        if (target == null || !isAllowedForCurrentRole(target)) {
+            target = defaultHomeScreen();
+        }
+        navigateTo(target, false);
+    }
+
+    /**
+     * Returns to the previous screen in the history stack, or falls back to
+     * fallbackTarget if the history stack is empty.
+     */
+    public void goBackOr(String fallbackTarget) {
+        String target = popHistory();
+        if (target == null || !isAllowedForCurrentRole(target)) {
+            if (fallbackTarget != null && isAllowedForCurrentRole(fallbackTarget)) {
+                target = fallbackTarget;
+            } else {
+                target = defaultHomeScreen();
+            }
+        }
+        navigateTo(target, false);
+    }
+
+    /** Clears active session and navigation stack, returning cleanly to Welcome. */
+    public void logout() {
+        activeUser = null;
+        selectedCaregiverPatientId = null;
+        clearHistory();
+        updateSessionPill();
+        navigateTo(WELCOME, false);
+    }
+
+    public String getSelectedCaregiverPatientId() {
+        return selectedCaregiverPatientId;
+    }
+
+    public void setSelectedCaregiverPatientId(String patientId) {
+        this.selectedCaregiverPatientId = (patientId == null || patientId.trim().isEmpty())
+                ? null : patientId.trim();
+    }
+
+    /** Resets the main scroll pane to the top-left corner (used on screen/subview switches). */
+    public void scrollToTop() {
+        if (mainScroll != null) {
+            SwingUtilities.invokeLater(() -> {
+                mainScroll.getVerticalScrollBar().setValue(0);
+                mainScroll.getHorizontalScrollBar().setValue(0);
+                screenHolder.revalidate();
+            });
         }
     }
 
-    /** Members 2-4 call this to plug their panels into the same window. */
-    public void addScreen(JPanel panel, String name) {
-        screenHolder.add(panel, name);
+    private void pushHistory(String screen) {
+        if (navDepth > 0 && navStack[navDepth - 1].equals(screen)) {
+            return;
+        }
+        if (navDepth >= navStack.length) {
+            // Shift left by 1 to retain most recent navigation history
+            for (int i = 1; i < navStack.length; i++) {
+                navStack[i - 1] = navStack[i];
+            }
+            navDepth = navStack.length - 1;
+        }
+        navStack[navDepth] = screen;
+        navDepth++;
     }
 
-    /** Shows the shared result page filled with a controller-produced text. */
+    private String popHistory() {
+        if (navDepth <= 0) {
+            return null;
+        }
+        navDepth--;
+        String top = navStack[navDepth];
+        navStack[navDepth] = null;
+        return top;
+    }
+
+    private void clearHistory() {
+        for (int i = 0; i < navDepth; i++) {
+            navStack[i] = null;
+        }
+        navDepth = 0;
+    }
+
+    private String defaultHomeScreen() {
+        if (activeUser instanceof Patient) return PATIENT;
+        if (activeUser instanceof Caregiver) return CAREGIVER;
+        return WELCOME;
+    }
+
+    private boolean isAllowedForCurrentRole(String screen) {
+        if (activeUser instanceof Patient) {
+            return !CAREGIVER.equals(screen) && !STOCK.equals(screen)
+                    && !ALERTS.equals(screen) && !REPORTS.equals(screen)
+                    && !HEALTH.equals(screen);
+        }
+        if (activeUser instanceof Caregiver) {
+            return !PATIENT.equals(screen) && !TCM_ASSISTANT.equals(screen);
+        }
+        return WELCOME.equals(screen) || LOGIN.equals(screen)
+                || REGISTER.equals(screen) || SIMTIME.equals(screen)
+                || RESULT.equals(screen);
+    }
+
+    private void updateSessionPill() {
+        if (activeUser == null) {
+            sessionPill.setVisible(false);
+        } else if (activeUser instanceof Patient) {
+            sessionPill.setText("Patient: " + activeUser.getName() + " (" + activeUser.getId() + ")");
+            sessionPill.setBackground(new Color(0xE1, 0xF0, 0xEF));
+            sessionPill.setForeground(GuiTheme.PRIMARY);
+            sessionPill.setVisible(true);
+        } else {
+            sessionPill.setText("Caregiver: " + activeUser.getName() + " (" + activeUser.getId() + ")");
+            sessionPill.setBackground(GuiTheme.PRIMARY_LIGHT);
+            sessionPill.setForeground(GuiTheme.TEXT_DARK);
+            sessionPill.setVisible(true);
+        }
+    }
+
+    public User getActiveUser() {
+        return activeUser;
+    }
+
+    public String getCurrentScreen() {
+        return currentScreen;
+    }
+
+    /** Shows the shared result page filled with controller-produced text. */
     public void showResult(String title, String text, String backTarget) {
         resultPanel.display(title, text, backTarget);
         showScreen(RESULT);
     }
 
-    /** The single shared controller instance (read-only access for screens). */
+    /** The single shared controller instance. */
     public PillBoxController getController() {
         return controller;
     }
@@ -175,88 +382,88 @@ public class GuiMain {
                 + "  (" + controller.getSimulatedDate() + ")");
     }
 
-    /**
-     * Opens the reports screen for a caregiver (M4). Called by the caregiver
-     * dashboard; keeps the reports panel's context and Back button correct.
-     */
+    // ---------- role-aware screen openers ----------
+
     public void openReportsFor(Caregiver c) {
-        reportsPanel.openFor(c);
+        reportsPanel.openFor(c, selectedCaregiverPatientId);
         showScreen(REPORTS);
     }
 
-    /**
-     * Opens the medicine stock table screen for a caregiver. Called by the
-     * caregiver dashboard; the panel refreshes its rows from the backend.
-     */
     public void openStockFor(Caregiver c) {
-        stockPanel.openFor(c);
+        stockPanel.openFor(c, selectedCaregiverPatientId);
         showScreen(STOCK);
     }
 
-    /** Rebuilds the stock table rows from the backend (after add-medicine etc.). */
     public void refreshStockTable() {
         stockPanel.refreshTable();
     }
 
-    /** Opens the alerts table screen for a caregiver. */
     public void openAlertsFor(Caregiver c) {
-        alertsPanel.openFor(c);
+        alertsPanel.openFor(c, selectedCaregiverPatientId);
         showScreen(ALERTS);
     }
 
-    /** Opens the dose log table screen for a caregiver. */
+    /** Opens the Dose Log table screen for a caregiver (filtered to selected patient when set). */
     public void openLogsFor(Caregiver c) {
-        logsPanel.openFor(c);
+        logsPanel.openFor(c, selectedCaregiverPatientId);
         showScreen(LOGS);
     }
 
-    /**
-     * Opens the correct dashboard for a logged-in user (polymorphic dispatch:
-     * Patient -> patient dashboard, Caregiver -> caregiver dashboard).
-     * Called by the login screen after a successful controller.login().
-     */
+    /** Opens the Dose History table screen for the logged-in patient. */
+    public void openDoseHistoryFor(Patient p) {
+        logsPanel.openFor(p);
+        showScreen(LOGS);
+    }
+
+    /** Opens the correct dashboard for a logged-in user and initializes session state. */
     public void openDashboardFor(User user) {
+        this.activeUser = user;
+        this.selectedCaregiverPatientId = null;
+        clearHistory();
+        updateSessionPill();
         if (user instanceof Patient) {
             patientPanel.openFor((Patient) user);
-            showScreen(PATIENT);
+            navigateTo(PATIENT, false);
         } else if (user instanceof Caregiver) {
             caregiverPanel.openFor((Caregiver) user);
-            showScreen(CAREGIVER);
+            navigateTo(CAREGIVER, false);
         }
     }
 
-    /** Opens the health image upload screen for a caregiver (patient
-     *  dropdown is limited to the caregiver's linked patients). Patients
-     *  have no upload access - they view their history instead. */
     public void openHealthImagesFor(Caregiver c) {
-        healthImagePanel.openFor(c);
+        healthImagePanel.openFor(c, selectedCaregiverPatientId);
         showScreen(HEALTH);
     }
 
-    /** Opens the health image HISTORY screen for the logged-in patient. */
     public void openHealthHistoryFor(Patient p) {
         healthHistoryPanel.openFor(p);
         showScreen(HEALTH_HISTORY);
     }
 
-    /** Opens the health image HISTORY screen for a caregiver (patient
-     *  dropdown limited to their linked patients; ownership revalidated in
-     *  the controller on every retrieval). */
     public void openHealthHistoryFor(Caregiver c) {
-        healthHistoryPanel.openFor(c);
+        healthHistoryPanel.openFor(c, selectedCaregiverPatientId);
         showScreen(HEALTH_HISTORY);
     }
 
-    /** Entry point for the GUI version. Console Main.java stays untouched. */
+    public void openTCMAssistantFor(Patient p) {
+        tcmAssistantPanel.openFor(p);
+        showScreen(TCM_ASSISTANT);
+    }
+
+    public void openTCMHistoryFor(Patient p) {
+        tcmHistoryPanel.openFor(p);
+        showScreen(TCM_HISTORY);
+    }
+
+    public void openTCMHistoryFor(Caregiver c) {
+        tcmHistoryPanel.openFor(c, selectedCaregiverPatientId);
+        showScreen(TCM_HISTORY);
+    }
+
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             GuiTheme.install();
             new GuiMain().frame.setVisible(true);
         });
-    }
-
-    /** Makes the frame visible (used after construction). */
-    void show() {
-        frame.setVisible(true);
     }
 }

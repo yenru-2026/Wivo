@@ -1,8 +1,5 @@
 import java.awt.BorderLayout;
 import java.awt.Dimension;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
@@ -15,7 +12,6 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
@@ -53,14 +49,15 @@ public class GuiHealthHistoryPanel extends JPanel {
 
     /** Parallel arrays for the caregiver patient dropdown. */
     private String[] patientIds = new String[0];
+    private boolean updatingDropdown = false;
 
     private final JLabel headerLabel = new JLabel(" ", JLabel.CENTER);
     private final JComboBox<String> patientBox = new JComboBox<>();
     private final JLabel previewLabel = new JLabel("Select an entry", JLabel.CENTER);
     private final JTextArea observationArea = new JTextArea(5, 34);
     private final JLabel notesLabel = new JLabel(" ", JLabel.CENTER);
-    private final JButton analyseButton = GuiTheme.menuButton("Analyse (AI)", e -> analyseSelected());
-    private final JButton backButton = GuiTheme.secondaryButton("Back");
+    private final JButton analyseButton = GuiTheme.macaronButton("Analyse (AI)", GuiTheme.ButtonTone.SOFT_TEAL);
+    private final JButton backButton = GuiTheme.macaronButton("<  Back", GuiTheme.ButtonTone.NEUTRAL);
 
     /** History entries (newest first) + the JList model. */
     private HealthImageRecord[] records = new HealthImageRecord[0];
@@ -72,15 +69,17 @@ public class GuiHealthHistoryPanel extends JPanel {
         setOpaque(false);
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
 
-        headerLabel.setFont(GuiTheme.TITLE_FONT);
-        headerLabel.setForeground(GuiTheme.TEXT_DARK);
-        headerLabel.setAlignmentX(CENTER_ALIGNMENT);
-        add(Box.createVerticalStrut(12));
-        add(headerLabel);
+        add(Box.createVerticalStrut(6));
+        add(GuiTheme.pageHeader(headerLabel,
+                "View saved visual health image observations",
+                "<  Back", e -> app.goBackOr(caregiverMode ? GuiMain.CAREGIVER : GuiMain.PATIENT)));
         add(Box.createVerticalStrut(10));
 
         // ---- main card: selector + history list + detail view ----
-        JPanel card = GuiTheme.card(480, 400);
+        JPanel card = GuiTheme.card();
+        card.setPreferredSize(new Dimension(660, 440));
+        card.setMaximumSize(new Dimension(680, 470));
+        card.setAlignmentX(CENTER_ALIGNMENT);
         card.setLayout(new BorderLayout(0, 8));
 
         // Top: patient dropdown (caregiver mode) / label (patient mode).
@@ -89,7 +88,11 @@ public class GuiHealthHistoryPanel extends JPanel {
         patientBox.setFont(GuiTheme.BODY_FONT);
         patientBox.setBackground(GuiTheme.CARD);
         patientBox.setForeground(GuiTheme.TEXT_DARK);
-        patientBox.addActionListener(e -> refreshHistory());
+        patientBox.addActionListener(e -> {
+            if (!updatingDropdown) {
+                refreshHistory();
+            }
+        });
         topRow.add(GuiTheme.label("Patient:"));
         topRow.add(patientBox);
         card.add(topRow, BorderLayout.NORTH);
@@ -159,11 +162,10 @@ public class GuiHealthHistoryPanel extends JPanel {
         // Bottom: analyse + back.
         JPanel buttons = new JPanel();
         buttons.setOpaque(false);
-        // Analyse is a CAREGIVER-only operation: hide the button entirely in
-        // patient mode (patient history is read-only).
-        analyseButton.setVisible(caregiverMode);
+        analyseButton.addActionListener(e -> analyseSelected());
+        analyseButton.setVisible(false);
         analyseButton.setEnabled(false);
-        backButton.addActionListener(e -> app.showScreen(caregiverMode
+        backButton.addActionListener(e -> app.goBackOr(caregiverMode
                 ? GuiMain.CAREGIVER : GuiMain.PATIENT));
         buttons.add(analyseButton);
         buttons.add(Box.createHorizontalStrut(12));
@@ -181,35 +183,56 @@ public class GuiHealthHistoryPanel extends JPanel {
         this.patient = p;
         this.caregiver = null;
         this.caregiverMode = false;
-        headerLabel.setText("Health Image History - " + p.getName() + " (" + p.getId() + ")");
-        patientBox.removeAllItems();
-        patientBox.addItem(p.getId() + " - " + p.getName());
-        patientBox.setEnabled(false);
+        analyseButton.setVisible(false);
+        analyseButton.setEnabled(false);
+        headerLabel.setText("Health Image History - " + p.getName());
+        updatingDropdown = true;
+        try {
+            patientBox.removeAllItems();
+            patientBox.addItem(p.getId() + " - " + p.getName());
+            patientBox.setEnabled(false);
+        } finally {
+            updatingDropdown = false;
+        }
         refreshHistory();
     }
 
-    /** CAREGIVER mode: dropdown offers only linked patients; every
-     *  retrieval is revalidated by the controller (looksAfter). */
+    /** CAREGIVER mode: dropdown offers only linked patients. */
     public void openFor(Caregiver c) {
+        openFor(c, null);
+    }
+
+    /** CAREGIVER mode pre-selected to the caregiver's chosen linked patient. */
+    public void openFor(Caregiver c, String selectedPatientId) {
         this.caregiver = c;
         this.patient = null;
         this.caregiverMode = true;
-        headerLabel.setText("Health Image History - caregiver: " + c.getName());
-        patientBox.removeAllItems();
-        patientIds = new String[c.getPatientCount()];
-        for (int i = 0; i < c.getPatientCount(); i++) {
-            String pid = c.getPatientId(i);
-            Patient p = app.getController().findPatient(pid);
-            String pname = (p == null) ? pid : p.getName();
-            patientIds[i] = pid;
-            patientBox.addItem(pid + " - " + pname);
+        analyseButton.setVisible(true);
+        headerLabel.setText("Health Image History - " + c.getName());
+        updatingDropdown = true;
+        try {
+            patientBox.removeAllItems();
+            Patient[] linked = app.getController().getLinkedPatients(c);
+            patientIds = new String[linked.length];
+            int matchIdx = 0;
+            for (int i = 0; i < linked.length; i++) {
+                patientIds[i] = linked[i].getId();
+                patientBox.addItem(linked[i].getId() + " - " + linked[i].getName());
+                if (linked[i].getId().equals(selectedPatientId)) {
+                    matchIdx = i;
+                }
+            }
+            patientBox.setEnabled(patientIds.length > 0);
+            if (patientIds.length > 0) {
+                patientBox.setSelectedIndex(matchIdx);
+            }
+        } finally {
+            updatingDropdown = false;
         }
-        patientBox.setEnabled(patientIds.length > 0);
         refreshHistory();
         if (patientIds.length == 0) {
-            JOptionPane.showMessageDialog(this,
-                    "You have no registered patients yet.\nRegister a patient first.",
-                    "No patients", JOptionPane.WARNING_MESSAGE);
+            GuiDialog.showWarning(this, "No Patients",
+                    "You have no registered patients yet.\nRegister a patient first.");
         }
     }
 
@@ -280,7 +303,7 @@ public class GuiHealthHistoryPanel extends JPanel {
         }
         if (img != null) {
             previewLabel.setIcon(new javax.swing.ImageIcon(
-                    scaleToFit(img, PREVIEW_W, PREVIEW_H)));
+                    GuiTheme.scaleImageToFit(img, PREVIEW_W, PREVIEW_H)));
             previewLabel.setText(null);
         } else {
             previewLabel.setIcon(null);
@@ -319,6 +342,7 @@ public class GuiHealthHistoryPanel extends JPanel {
         if (selected < 0 || selected >= records.length) {
             return;
         }
+        final int selectedIdx = selected;
         final HealthImageRecord record = records[selected];
         if (record.getObservation() != null && !record.getObservation().isEmpty()) {
             return;   // already analysed
@@ -356,9 +380,8 @@ public class GuiHealthHistoryPanel extends JPanel {
                         observationArea.setText("The AI observation could not be completed.\n\n"
                                 + result.substring("ERROR_AI: ".length())
                                 + "\n\nThe record and image are safe - try again later.");
-                        JOptionPane.showMessageDialog(GuiHealthHistoryPanel.this,
-                                "AI observation failed: " + result.substring("ERROR_AI: ".length()),
-                                "AI unavailable", JOptionPane.WARNING_MESSAGE);
+                        GuiDialog.showWarning(GuiHealthHistoryPanel.this, "AI Unavailable",
+                                "AI observation failed: " + result.substring("ERROR_AI: ".length()));
                         analyseButton.setEnabled(true);
                     } else if (result != null && result.startsWith("ERROR_INPUT: ")) {
                         observationArea.setText("The observation could not run.\n\n"
@@ -368,8 +391,10 @@ public class GuiHealthHistoryPanel extends JPanel {
                         observationArea.setText(result == null ? "" : result);
                         observationArea.setCaretPosition(0);
                         // Mark the entry as analysed in the list label.
-                        listModel.set(historyList.getSelectedIndex(),
-                                record.getUploadDate() + "  " + record.getCategory());
+                        if (selectedIdx >= 0 && selectedIdx < listModel.size()) {
+                            listModel.set(selectedIdx,
+                                    record.getUploadDate() + "  " + record.getCategory());
+                        }
                         analyseButton.setEnabled(false);
                     }
                 } catch (Exception ex) {
@@ -378,29 +403,5 @@ public class GuiHealthHistoryPanel extends JPanel {
                 }
             }
         }.execute();
-    }
-
-    // ---------- helpers ----------
-
-    /** Scales an image to fit width x height, aspect ratio preserved. */
-    private static BufferedImage scaleToFit(BufferedImage img, int maxW, int maxH) {
-        int iw = img.getWidth();
-        int ih = img.getHeight();
-        int w;
-        int h;
-        if ((double) iw / maxW > (double) ih / maxH) {
-            w = maxW;
-            h = Math.max(1, (int) Math.round((double) ih * maxW / iw));
-        } else {
-            h = maxH;
-            w = Math.max(1, (int) Math.round((double) iw * maxH / ih));
-        }
-        BufferedImage scaled = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = scaled.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-                RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        g.drawImage(img, 0, 0, w, h, null);
-        g.dispose();
-        return scaled;
     }
 }

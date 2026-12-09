@@ -1,5 +1,9 @@
 config.txt
 *.class
+*.tmp
+out/
 logs/
 reports/
 /target/
+data/tcm_assessments/images/
+

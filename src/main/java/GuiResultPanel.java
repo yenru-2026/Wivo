@@ -1,4 +1,6 @@
 import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -9,19 +11,18 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 
 /**
- * Generic result page (GUI phase).
+ * Shared text-result screen styled in the Clinical Calm Bento UI.
  *
- * Displays the text produced by a controller call (schedule, history, stock,
- * alerts, dose log, AI tips...) on its own screen instead of a shared empty
- * box on the menu. display(title, text, backTarget) fills it in and GuiMain
- * shows this card; the Back button returns to the calling screen.
- * Pure presentation - the text always comes from existing controller methods.
+ * Always displays a clearly visible top "< Back" pill AND a bottom "Back" pill
+ * backed by GuiMain.goBackOr(backTarget), so users can return cleanly to the
+ * exact screen they came from regardless of role or scroll position.
+ * Uses no Java Collections.
  */
 public class GuiResultPanel extends JPanel {
 
     private final GuiMain app;
-    private final JLabel titleLabel = new JLabel(" ", JLabel.CENTER);
-    private final JTextArea textArea = new JTextArea(16, 42);
+    private final JLabel titleLabel = new JLabel("Results");
+    private final JTextArea textArea = new JTextArea(14, 46);
     private String backTarget = GuiMain.WELCOME;
 
     public GuiResultPanel(GuiMain app) {
@@ -29,19 +30,23 @@ public class GuiResultPanel extends JPanel {
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setOpaque(false);
 
-        titleLabel.setFont(GuiTheme.TITLE_FONT);
-        titleLabel.setForeground(GuiTheme.TEXT_DARK);
-        titleLabel.setAlignmentX(CENTER_ALIGNMENT);
-        add(Box.createVerticalStrut(18));
-        add(titleLabel);
+        add(Box.createVerticalStrut(6));
+        add(GuiTheme.pageHeader(titleLabel,
+                "Review the details below and return to your previous screen when ready",
+                "<  Back", e -> app.goBackOr(backTarget)));
         add(Box.createVerticalStrut(12));
 
-        JPanel card = GuiTheme.card(480, 330);
-        card.setLayout(new BorderLayout());
+        JPanel card = GuiTheme.card();
+        card.setLayout(new BorderLayout(0, 10));
+        card.setPreferredSize(new Dimension(660, 380));
+        card.setMaximumSize(new Dimension(680, 420));
+        card.setAlignmentX(CENTER_ALIGNMENT);
+
         textArea.setEditable(false);
         textArea.setFont(GuiTheme.BODY_FONT);
+        textArea.setForeground(GuiTheme.TEXT_DARK);
         textArea.setBackground(GuiTheme.BACKGROUND);
-        textArea.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        textArea.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
         textArea.setLineWrap(true);
         textArea.setWrapStyleWord(true);
         JScrollPane scroll = new JScrollPane(textArea);
@@ -51,21 +56,23 @@ public class GuiResultPanel extends JPanel {
 
         add(Box.createVerticalStrut(14));
 
-        JPanel nav = new JPanel();
+        JPanel nav = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
         nav.setOpaque(false);
-        JButton back = GuiTheme.secondaryButton("Back");
-        back.addActionListener(e -> app.showScreen(backTarget == null ? GuiMain.WELCOME : backTarget));
+        nav.setMaximumSize(new Dimension(680, 46));
+        JButton back = GuiTheme.pillButton(
+                "<  Return to Previous Page", GuiTheme.CARD, GuiTheme.TEXT_DARK, GuiTheme.BORDER);
+        back.addActionListener(e -> app.goBackOr(backTarget));
         nav.add(back);
         add(nav);
 
         add(Box.createVerticalGlue());
     }
 
-    /** Fills the page: title, result text (from the controller) and where Back goes. */
+    /** Fills the page: title, result text (from the controller) and fallback backTarget. */
     public void display(String title, String text, String backTarget) {
         this.backTarget = backTarget;
-        titleLabel.setText(title);
-        textArea.setText(text == null || text.isEmpty() ? "(no data to display)" : text);
+        titleLabel.setText(title == null || title.isEmpty() ? "Results" : title);
+        textArea.setText(text == null || text.isEmpty() ? "No records to display." : text);
         textArea.setCaretPosition(0);
     }
 }

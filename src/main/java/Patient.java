@@ -28,7 +28,7 @@ public class Patient extends User {
 
     /** Sets the alarm mode only if it is one of the three valid values. */
     public void setAlarmMode(String mode) {
-        if (mode.equals("LOUD") || mode.equals("VIBRATE") || mode.equals("BOTH")) {
+        if ("LOUD".equals(mode) || "VIBRATE".equals(mode) || "BOTH".equals(mode)) {
             this.alarmMode = mode;
         }
     }
@@ -110,6 +110,7 @@ public class Patient extends User {
                         break;
                     case 6:
                         changeAlarmMode();
+                        controller.saveAll();
                         break;
                     case 0:
                         System.out.println("Logged out.");
