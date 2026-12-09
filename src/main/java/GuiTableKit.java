@@ -1,6 +1,10 @@
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JScrollPane;
@@ -9,21 +13,24 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
 /**
- * Shared Soft Sage JTable factory (GUI phase).
+ * Shared Clinical Calm Bento JTable factory.
  *
- * One place for the table look used by the Medicine Stock, Alerts and
- * Dose Log screens, so every table in the app stays identical:
- *   header: deep green #243B35, white bold text
- *   rows:   white / warm off-white #F7F5F0 zebra striping, text #26332F
- *   selected row: pale sage #DCE8E1, deep green text
- *   grid/borders: soft grey #E3E7E2
- * All colours are applied explicitly on components and renderers, so no
- * UIManager / look-and-feel default can override them.
- * Pure presentation - no data logic.
+ * Centralises table styling across Medicine Stock, Alerts, Caregiver Dose Log,
+ * and Patient Dose History so every table in Wivo matches the Soft Minimalist
+ * Bento UI ("Clinical Calm") design language:
+ *   - Header: Soft Mist #EEF4F3 with Deep Slate Ink #1C2B33 bold labels
+ *   - Rows:   36px airy height, white / #F5F7F6 subtle zebra striping, #1C2B33 text
+ *   - Selected row: soft clinical teal tint #E1F0EF, Clinical Teal #0E747E text
+ *   - Status pills: Soft Sage (TAKEN / In Stock), Warm Amber (DUE / SKIPPED / Low Stock),
+ *     Muted Terracotta (MISSED / Out of Stock)
+ *
+ * Uses no Java Collections.
  */
 public final class GuiTableKit {
 
-    private GuiTableKit() { }   // static-only
+    private static final Color SELECT_BG = new Color(0xE1, 0xF0, 0xEF);
+
+    private GuiTableKit() { }
 
     /** Read-only model with the given column headers. */
     public static DefaultTableModel readOnlyModel(Object[] columns) {
@@ -35,30 +42,31 @@ public final class GuiTableKit {
         };
     }
 
-    /** Builds a fully styled table (call BEFORE assigning column renderers). */
+    /** Builds a fully styled Clinical Calm table (call BEFORE assigning column renderers). */
     public static JTable styledTable(DefaultTableModel model) {
         JTable table = new JTable(model);
         table.setFont(GuiTheme.BODY_FONT);
-        table.setForeground(new Color(0x26, 0x33, 0x2F));
-        table.setBackground(Color.WHITE);
-        table.setRowHeight(26);
-        table.setGridColor(new Color(0xE3, 0xE7, 0xE2));
+        table.setForeground(GuiTheme.TEXT_DARK);
+        table.setBackground(GuiTheme.CARD);
+        table.setRowHeight(36);
+        table.setGridColor(GuiTheme.BORDER);
         table.setShowHorizontalLines(true);
         table.setShowVerticalLines(false);
         table.setIntercellSpacing(new Dimension(0, 0));
-        table.setSelectionBackground(new Color(0xDC, 0xE8, 0xE1));
-        table.setSelectionForeground(new Color(0x24, 0x3B, 0x35));
-        table.getTableHeader().setFont(GuiTheme.BUTTON_FONT);
-        table.getTableHeader().setBackground(new Color(0x24, 0x3B, 0x35));
-        table.getTableHeader().setForeground(Color.WHITE);
+        table.setSelectionBackground(SELECT_BG);
+        table.setSelectionForeground(GuiTheme.PRIMARY_DARK);
+        table.getTableHeader().setFont(new Font(GuiTheme.BODY_FONT.getName(), Font.BOLD, 12));
+        table.getTableHeader().setBackground(GuiTheme.PRIMARY_LIGHT);
+        table.getTableHeader().setForeground(GuiTheme.TEXT_DARK);
         table.getTableHeader().setReorderingAllowed(false);
+        table.getTableHeader().setPreferredSize(new Dimension(100, 36));
         table.getTableHeader().setDefaultRenderer(new HeaderRenderer());
         table.setAutoCreateRowSorter(false);
         table.setFillsViewportHeight(true);
         return table;
     }
 
-    /** Applies zebra renderers to ALL columns (optionally centred). */
+    /** Applies Clinical Calm zebra renderers to ALL columns (optionally centred). */
     public static void zebraAllColumns(JTable table, boolean centreAll) {
         for (int col = 0; col < table.getColumnCount(); col++) {
             ZebraRenderer r = new ZebraRenderer();
@@ -69,101 +77,105 @@ public final class GuiTableKit {
         }
     }
 
-    /** Scroll pane in card style. */
+    /** Scroll pane in Clinical Calm card style. */
     public static JScrollPane cardScroll(JTable table) {
         JScrollPane scroll = new JScrollPane(table);
-        scroll.setBorder(BorderFactory.createLineBorder(new Color(0xE3, 0xE7, 0xE2), 1, true));
-        scroll.setBackground(Color.WHITE);
-        scroll.getViewport().setBackground(Color.WHITE);
+        scroll.setBorder(BorderFactory.createLineBorder(GuiTheme.BORDER, 1, true));
+        scroll.setBackground(GuiTheme.CARD);
+        scroll.getViewport().setBackground(GuiTheme.CARD);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         return scroll;
     }
 
     // ---------- renderers ----------
 
-    /** Deep-green header, white bold, centred - explicit so no LaF overrides it. */
+    /** Soft Mist table header with Slate Ink bold text and subtle bottom border. */
     public static class HeaderRenderer extends DefaultTableCellRenderer {
         public HeaderRenderer() {
             setHorizontalAlignment(JLabel.CENTER);
             setOpaque(true);
         }
+
         @Override
         public Component getTableCellRendererComponent(JTable t, Object value,
                 boolean selected, boolean focus, int row, int col) {
             super.getTableCellRendererComponent(t, value, selected, focus, row, col);
-            setBackground(new Color(0x24, 0x3B, 0x35));
-            setForeground(Color.WHITE);
-            setFont(GuiTheme.BUTTON_FONT);
+            setBackground(GuiTheme.PRIMARY_LIGHT);
+            setForeground(GuiTheme.TEXT_DARK);
+            setFont(new Font(GuiTheme.BODY_FONT.getName(), Font.BOLD, 12));
             setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, 0, 1, 1, new Color(0x24, 0x3B, 0x35)),
-                    BorderFactory.createEmptyBorder(6, 8, 6, 8)));
+                    BorderFactory.createMatteBorder(0, 0, 1, 0, GuiTheme.BORDER),
+                    BorderFactory.createEmptyBorder(8, 10, 8, 10)));
             return this;
         }
     }
 
-    /** Zebra striping: white / warm off-white, dark charcoal-green text;
-     *  pale sage + deep green when selected. */
+    /** Subtle Clinical Calm zebra striping: pure white / #F5F7F6 off-white. */
     public static class ZebraRenderer extends DefaultTableCellRenderer {
         @Override
         public Component getTableCellRendererComponent(JTable t, Object value,
                 boolean selected, boolean focus, int row, int col) {
             super.getTableCellRendererComponent(t, value, selected, focus, row, col);
             if (selected) {
-                setBackground(new Color(0xDC, 0xE8, 0xE1));
-                setForeground(new Color(0x24, 0x3B, 0x35));
+                setBackground(SELECT_BG);
+                setForeground(GuiTheme.PRIMARY_DARK);
             } else {
-                setBackground(row % 2 == 0 ? Color.WHITE : new Color(0xF7, 0xF5, 0xF0));
-                setForeground(new Color(0x26, 0x33, 0x2F));
+                setBackground(row % 2 == 0 ? GuiTheme.CARD : GuiTheme.BACKGROUND);
+                setForeground(GuiTheme.TEXT_DARK);
             }
             setFont(GuiTheme.BODY_FONT);
+            setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
             return this;
         }
     }
 
-    /** Status column renderer: rounded colour-filled pill, always readable. */
+    /** Semantic status capsule pill renderer matching Clinical Calm colours. */
     public static class StatusRenderer extends DefaultTableCellRenderer {
+        private Color pillBackground;
+        private Color pillText;
+        private Color rowBackground;
+
         public StatusRenderer() {
             setHorizontalAlignment(JLabel.CENTER);
             setOpaque(false);
         }
+
         @Override
         public Component getTableCellRendererComponent(JTable t, Object value,
                 boolean selected, boolean focus, int row, int col) {
             super.getTableCellRendererComponent(t, value, selected, focus, row, col);
             String s = value == null ? "" : value.toString();
-            if (s.equals("TAKEN") || s.equals("In Stock")) {
-                pillBackground = new Color(0x8F, 0xA9, 0x9B);   // sage
-                pillText = new Color(0x24, 0x3B, 0x35);         // dark readable text
-            } else if (s.equals("SKIPPED") || s.equals("Low Stock")) {
-                pillBackground = new Color(0xC7, 0x7D, 0x63);   // terracotta
-                pillText = Color.WHITE;
-            } else if (s.equals("MISSED") || s.equals("Out of Stock")) {
-                pillBackground = new Color(0x8B, 0x4A, 0x37);   // dark terracotta
-                pillText = Color.WHITE;
+            if ("TAKEN".equalsIgnoreCase(s) || "In Stock".equalsIgnoreCase(s)) {
+                pillBackground = GuiTheme.SUCCESS_LIGHT;
+                pillText = GuiTheme.SUCCESS;
+            } else if ("SKIPPED".equalsIgnoreCase(s) || "DUE".equalsIgnoreCase(s)
+                    || "Low Stock".equalsIgnoreCase(s)) {
+                pillBackground = GuiTheme.WARNING_LIGHT;
+                pillText = GuiTheme.WARNING;
+            } else if ("MISSED".equalsIgnoreCase(s) || "Out of Stock".equalsIgnoreCase(s)) {
+                pillBackground = GuiTheme.ERROR_LIGHT;
+                pillText = GuiTheme.ERROR;
             } else {
-                pillBackground = null;
+                pillBackground = GuiTheme.PRIMARY_LIGHT;
                 pillText = GuiTheme.TEXT_MUTED;
             }
-            rowBackground = selected ? new Color(0xDC, 0xE8, 0xE1)
-                    : (row % 2 == 0 ? Color.WHITE : new Color(0xF7, 0xF5, 0xF0));
+            rowBackground = selected ? SELECT_BG
+                    : (row % 2 == 0 ? GuiTheme.CARD : GuiTheme.BACKGROUND);
+            setFont(new Font(GuiTheme.SMALL_FONT.getName(), Font.BOLD, 11));
             setText(" " + s + " ");
             return this;
         }
 
-        private Color pillBackground;
-        private Color pillText;
-        private Color rowBackground;
-
         @Override
-        protected void paintComponent(java.awt.Graphics g) {
-            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
-            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
-                    java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setColor(rowBackground);
             g2.fillRect(0, 0, getWidth(), getHeight());
             if (pillBackground != null) {
+                int h = getHeight() - 10;
                 g2.setColor(pillBackground);
-                g2.fillRoundRect(6, 3, getWidth() - 13, getHeight() - 7, 12, 12);
+                g2.fillRoundRect(8, 5, getWidth() - 16, h, h, h);
             }
             g2.dispose();
             setForeground(pillText);

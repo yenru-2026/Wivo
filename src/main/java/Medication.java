@@ -17,8 +17,6 @@ public class Medication {
     private int stock;        // pills left
     private String remarks;   // side-effect notes typed by the caregiver
     
-    //other classes cannot directly modify these fields without using getters/setters(getStock)
-
     public Medication(String id, String patientId, String name, String dose,
                       String time, String days, int stock, String remarks) {
         this.id = id;
@@ -27,13 +25,10 @@ public class Medication {
         this.dose = dose;
         this.time = time;
         this.days = days;
-        this.stock = stock;
-        this.remarks = remarks;
+        this.stock = Math.max(0, stock);
+        this.remarks = (remarks == null) ? "" : remarks;
     }
-/*private + constructor + getters/setters (called Encapsulation) 
-is how you protect your class's data from accidental bugs written by other teammates
-and it is almost always graded in Java OOP assignments. */
-    
+
     public String getId() { return id; }
     public String getPatientId() { return patientId; }
     public String getName() { return name; }
@@ -43,8 +38,8 @@ and it is almost always graded in Java OOP assignments. */
     public int getStock() { return stock; }
     public String getRemarks() { return remarks; }
 
-    public void setStock(int stock) { this.stock = stock; }
-    public void setRemarks(String remarks) { this.remarks = remarks; }
+    public void setStock(int stock) { this.stock = Math.max(0, stock); }
+    public void setRemarks(String remarks) { this.remarks = (remarks == null) ? "" : remarks; }
 
     /** Reduces stock by one pill (never below zero). */
     public void deductStock() {
@@ -60,6 +55,9 @@ and it is almost always graded in Java OOP assignments. */
 
     /** True if this medicine must be taken on the given day (MON, TUE, ...). */
     public boolean runsOn(String day) {
+        if (day == null || day.isEmpty() || days == null) {
+            return false;
+        }
         return days.equals("DAILY") || days.contains(day);
     }
 
@@ -71,25 +69,22 @@ and it is almost always graded in Java OOP assignments. */
 
     /** Builds a Medication from one line of medicines.txt. Returns null if the line is bad. */
     public static Medication fromLine(String line) {
+        if (line == null || line.trim().isEmpty()) {
+            return null;
+        }
         String[] p = line.split("\\|", -1);
-        if (p.length < 8) {
+        if (p.length < 8 || p[0].trim().isEmpty() || p[1].trim().isEmpty() || p[2].trim().isEmpty()) {
             return null;
         }
         try {
-            return new Medication(p[0], p[1], p[2], p[3], p[4], p[5],
-                    Integer.parseInt(p[6].trim()), p[7]);
+            int parsedStock = Integer.parseInt(p[6].trim());
+            if (parsedStock < 0) {
+                return null;
+            }
+            return new Medication(p[0].trim(), p[1].trim(), p[2].trim(), p[3].trim(),
+                    p[4].trim(), p[5].trim(), parsedStock, p[7]);
         } catch (NumberFormatException e) {
             return null;
         }
     }
 }
-
-/*Why -1? If remarks at the end is empty ("...|6|"), normal split() throws away 
-the empty spot at the end, leaving only 7 pieces. -1 forces Java to keep all 8 
-pieces even if the last one is blank.*/
-/*
-Integer.parseInt(...) converts "6" into 6
-try ... catch (NumberFormatException e): 
-If p[6] is not a valid number (corrupted file data), 
-it catches the error cleanly and returns null instead of crashing the program.
-*/

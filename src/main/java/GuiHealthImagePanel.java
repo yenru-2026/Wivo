@@ -1,13 +1,12 @@
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -16,7 +15,6 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
@@ -25,15 +23,11 @@ import javax.swing.SwingWorker;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
 /**
- * AI Visual Health Observation screen (GUI; Stage 2 upload + Stage 3 AI
- * analysis).
+ * AI Visual Health Observation screen (caregiver upload + AI visual analysis).
  *
- * Two modes:
- *  - PATIENT mode (opened from the patient dashboard): the logged-in patient
- *    uploads photos for themselves.
- *  - CAREGIVER mode (opened from the caregiver dashboard): a dropdown lists
- *    ONLY the patients this caregiver manages, and uploads are recorded for
- *    the selected patient.
+ * A dropdown lists ONLY the patients this caregiver manages (pre-selected to
+ * the caregiver's active patient from the dashboard), and uploads are recorded
+ * for the selected patient with controller-level ownership validation.
  *
  * Upload & Save copies the image into FileManager.HEALTH_IMAGES_DIR under a
  * unique filename and creates the HealthImageRecord. Analyse runs the AI
@@ -53,9 +47,7 @@ public class GuiHealthImagePanel extends JPanel {
     private static final int PREVIEW_H = 160;
 
     private final GuiMain app;
-    private Patient patient;        // patient mode: the uploader
-    private Caregiver caregiver;    // caregiver mode: acts on selected patient
-    private boolean caregiverMode = false;
+    private Caregiver caregiver;    // caregiver acts on selected linked patient
 
     /** Parallel arrays for the caregiver patient dropdown. */
     private String[] patientIds = new String[0];
@@ -66,11 +58,11 @@ public class GuiHealthImagePanel extends JPanel {
     private final JComboBox<String> patientBox = new JComboBox<>();
     private final JTextField notesField = GuiTheme.textField(20);
     private final JLabel previewLabel = new JLabel("No image selected", JLabel.CENTER);
-    private final JButton chooseButton = GuiTheme.menuButton("Choose image", e -> chooseImage());
-    private final JButton uploadButton = GuiTheme.menuButton("Upload & Save", e -> uploadAndSave());
-    private final JButton clearButton = GuiTheme.secondaryButton("Clear");
-    private final JButton analyseButton = GuiTheme.menuButton("Analyse (AI)", e -> analyseSelected());
-    private final JButton backButton = GuiTheme.secondaryButton("Back");
+    private final JButton chooseButton = GuiTheme.macaronButton("Choose Image", GuiTheme.ButtonTone.SOFT_TEAL);
+    private final JButton uploadButton = GuiTheme.macaronButton("Upload & Save", GuiTheme.ButtonTone.MINT_GREEN);
+    private final JButton clearButton = GuiTheme.macaronButton("Clear", GuiTheme.ButtonTone.PALE_YELLOW);
+    private final JButton analyseButton = GuiTheme.macaronButton("Analyse (AI)", GuiTheme.ButtonTone.PRIMARY_GREEN);
+    private final JButton backButton = GuiTheme.macaronButton("<  Back", GuiTheme.ButtonTone.NEUTRAL);
 
     /** Result area: shows the AI observation (or a loading state). */
     private final JTextArea resultArea = new JTextArea(5, 40);
@@ -96,19 +88,17 @@ public class GuiHealthImagePanel extends JPanel {
         setOpaque(false);
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
 
-        headerLabel.setFont(GuiTheme.TITLE_FONT);
-        headerLabel.setForeground(GuiTheme.TEXT_DARK);
-        headerLabel.setAlignmentX(CENTER_ALIGNMENT);
-        add(Box.createVerticalStrut(12));
-        add(headerLabel);
-        add(Box.createVerticalStrut(4));
-        JLabel sub = GuiTheme.hint("Upload a photo of face, tongue, hands, fingernails or other area");
-        sub.setAlignmentX(CENTER_ALIGNMENT);
-        add(sub);
+        add(Box.createVerticalStrut(6));
+        add(GuiTheme.pageHeader(headerLabel,
+                "Upload a photo of face, tongue, hands, fingernails, or other area",
+                "<  Back", e -> app.goBackOr(GuiMain.CAREGIVER)));
         add(Box.createVerticalStrut(10));
 
         // ---- main card: patient selector + category + preview + notes ----
-        JPanel card = GuiTheme.card(480, 380);
+        JPanel card = GuiTheme.card();
+        card.setPreferredSize(new Dimension(660, 410));
+        card.setMaximumSize(new Dimension(680, 430));
+        card.setAlignmentX(CENTER_ALIGNMENT);
         card.setLayout(new BorderLayout(0, 8));
 
         // Top row: patient dropdown (caregiver mode only) + category.
@@ -157,8 +147,11 @@ public class GuiHealthImagePanel extends JPanel {
         // BorderLayout SOUTH height (which was computed for one row) - the
         // Analyse button was rendered outside the visible area. Fixed rows
         // can never wrap, so every button is always visible.
+        chooseButton.addActionListener(e -> chooseImage());
+        uploadButton.addActionListener(e -> uploadAndSave());
+        analyseButton.addActionListener(e -> analyseSelected());
         clearButton.addActionListener(e -> clearForm());
-        backButton.addActionListener(e -> app.showScreen(GuiMain.CAREGIVER));
+        backButton.addActionListener(e -> app.goBackOr(GuiMain.CAREGIVER));
         analyseButton.setEnabled(false);   // visible but disabled until a record exists
         JPanel buttonStack = new JPanel();
         buttonStack.setOpaque(false);
@@ -192,7 +185,10 @@ public class GuiHealthImagePanel extends JPanel {
         add(Box.createVerticalStrut(10));
 
         // ---- result card: AI observation + fixed disclaimer ----
-        JPanel resultCard = GuiTheme.card(480, 190);
+        JPanel resultCard = GuiTheme.card();
+        resultCard.setPreferredSize(new Dimension(660, 210));
+        resultCard.setMaximumSize(new Dimension(680, 230));
+        resultCard.setAlignmentX(CENTER_ALIGNMENT);
         resultCard.setLayout(new BorderLayout(0, 6));
         resultTitle.setAlignmentX(CENTER_ALIGNMENT);
         resultCard.add(resultTitle, BorderLayout.NORTH);
@@ -230,43 +226,38 @@ public class GuiHealthImagePanel extends JPanel {
         add(navRow);
 
         add(Box.createVerticalGlue());
-
-        // Runtime diagnostic (kept visible in the console): confirms the
-        // Analyse button is instantiated, added to a visible parent, shown
-        // and initially disabled until a record exists.
-        System.out.println("[HealthImagePanel] analyseButton instantiated=" + (analyseButton != null)
-                + ", parent=" + (analyseButton.getParent() != null ? "buttonStack" : "none")
-                + ", visible=" + analyseButton.isVisible()
-                + ", enabled=" + analyseButton.isEnabled());
     }
 
     // ---------- mode setup ----------
 
-    /** CAREGIVER mode: only the caregiver's linked patients are offered.
-     *  (Patient upload access was removed in Stage 4.1: patients view their
-     *  history on GuiHealthHistoryPanel instead; the controller also
-     *  rejects records not saved through a caregiver - see
-     *  saveHealthImageRecord.) */
+    /** CAREGIVER mode: only the caregiver's linked patients are offered. */
     public void openFor(Caregiver c) {
+        openFor(c, null);
+    }
+
+    /** CAREGIVER mode pre-selected to the caregiver's chosen linked patient. */
+    public void openFor(Caregiver c, String selectedPatientId) {
         this.caregiver = c;
-        this.patient = null;
-        this.caregiverMode = true;
         headerLabel.setText("Health Image - caregiver: " + c.getName());
         patientBox.removeAllItems();
-        patientIds = new String[c.getPatientCount()];
-        for (int i = 0; i < c.getPatientCount(); i++) {
-            String pid = c.getPatientId(i);
-            Patient p = app.getController().findPatient(pid);
-            String pname = (p == null) ? pid : p.getName();
-            patientIds[i] = pid;
-            patientBox.addItem(pid + " - " + pname);
+        Patient[] linked = app.getController().getLinkedPatients(c);
+        patientIds = new String[linked.length];
+        int matchIdx = 0;
+        for (int i = 0; i < linked.length; i++) {
+            patientIds[i] = linked[i].getId();
+            patientBox.addItem(linked[i].getId() + " - " + linked[i].getName());
+            if (linked[i].getId().equals(selectedPatientId)) {
+                matchIdx = i;
+            }
         }
         patientBox.setEnabled(patientIds.length > 0);
+        if (patientIds.length > 0) {
+            patientBox.setSelectedIndex(matchIdx);
+        }
         resetModeState();
         if (patientIds.length == 0) {
-            JOptionPane.showMessageDialog(this,
-                    "You have no registered patients yet.\nRegister a patient first.",
-                    "No patients", JOptionPane.WARNING_MESSAGE);
+            GuiDialog.showWarning(this, "No Patients",
+                    "You have no registered patients yet.\nRegister a patient first.");
         }
     }
 
@@ -286,7 +277,7 @@ public class GuiHealthImagePanel extends JPanel {
         chooser.setDialogTitle("Choose an image (JPG, JPEG or PNG)");
         chooser.setFileFilter(new FileNameExtensionFilter(
                 "Images (JPG, JPEG, PNG)", "jpg", "jpeg", "png"));
-        int result = chooser.showOpenDialog(this);
+        int result = chooser.showOpenDialog(GuiDialog.resolveOwnerWindow(this));
         if (result != JFileChooser.APPROVE_OPTION) {
             return;   // cancelled - keep current state
         }
@@ -336,21 +327,14 @@ public class GuiHealthImagePanel extends JPanel {
             return;
         }
         // Who is the image for?
-        String pid;
-        String pname;
-        if (caregiverMode) {
-            int selected = patientBox.getSelectedIndex();
-            if (selected < 0 || selected >= patientIds.length) {
-                errorDialog("Please select a patient.");
-                return;
-            }
-            pid = patientIds[selected];
-            Patient p = app.getController().findPatient(pid);
-            pname = (p == null) ? pid : p.getName();
-        } else {
-            pid = patient.getId();
-            pname = patient.getName();
+        int selected = patientBox.getSelectedIndex();
+        if (selected < 0 || selected >= patientIds.length) {
+            errorDialog("Please select a patient.");
+            return;
         }
+        String pid = patientIds[selected];
+        Patient p = app.getController().findPatient(pid);
+        String pname = (p == null) ? pid : p.getName();
 
         // Unique record id + unique filename (reuses the controller's
         // gap-safe id generators; the filename embeds the record id, so it
@@ -361,8 +345,8 @@ public class GuiHealthImagePanel extends JPanel {
             return;
         }
         String category = (String) categoryBox.getSelectedItem();
-        String timestamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss")
-                .format(new java.util.Date());
+        LocalDateTime now = LocalDateTime.now();
+        String timestamp = now.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
         String fileName = category.toLowerCase() + "_" + recordId.toLowerCase()
                 + "_" + timestamp + "." + pendingExtension;
         String storedPath = FileManager.HEALTH_IMAGES_DIR + "/" + fileName;
@@ -376,9 +360,20 @@ public class GuiHealthImagePanel extends JPanel {
         }
         boolean written;
         try {
-            // Re-encoding (rather than a raw copy) guarantees the stored file
-            // is a valid, size-normalised image of the exact type we expect.
-            written = ImageIO.write(pendingImage,
+            // Re-encoding guarantees a valid image of the exact expected format;
+            // strip alpha channel if writing JPEG so ImageIO never rejects ARGB images.
+            BufferedImage toWrite = pendingImage;
+            if (!"png".equals(pendingExtension) && toWrite.getColorModel().hasAlpha()) {
+                BufferedImage rgb = new BufferedImage(
+                        toWrite.getWidth(), toWrite.getHeight(), BufferedImage.TYPE_INT_RGB);
+                Graphics2D g2 = rgb.createGraphics();
+                g2.setColor(Color.WHITE);
+                g2.fillRect(0, 0, rgb.getWidth(), rgb.getHeight());
+                g2.drawImage(toWrite, 0, 0, null);
+                g2.dispose();
+                toWrite = rgb;
+            }
+            written = ImageIO.write(toWrite,
                     pendingExtension.equals("png") ? "png" : "jpeg", target);
         } catch (IOException e) {
             written = false;
@@ -391,8 +386,7 @@ public class GuiHealthImagePanel extends JPanel {
 
         // 2. Image saved -> create and persist the record through the
         //    existing controller + FileManager mechanisms.
-        String uploadDate = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm")
-                .format(new java.util.Date());
+        String uploadDate = now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
         HealthImageRecord record = new HealthImageRecord(recordId, pid, category,
                 storedPath, uploadDate, "", notesField.getText().trim());
         // Controller-enforced caregiver permission + patient ownership.
@@ -408,13 +402,12 @@ public class GuiHealthImagePanel extends JPanel {
         lastRecordId = recordId;
         analyseButton.setEnabled(true);
         notesField.setText("");
-        JOptionPane.showMessageDialog(this,
-                "Image uploaded and record saved.\n\nRecord id: " + recordId
+        GuiDialog.showSuccess(this, "Upload Successful",
+                "Image uploaded and record saved.\n\nRecord ID: " + recordId
                 + "\nPatient: " + pid + " - " + pname
                 + "\nCategory: " + category
                 + "\nSaved as: " + fileName
-                + "\n\nPress Analyse (AI) to add an AI observation.",
-                "Upload successful", JOptionPane.INFORMATION_MESSAGE);
+                + "\n\nPress Analyse (AI) to add an AI observation.");
     }
 
     // ---------- AI analysis (Stage 3) ----------
@@ -467,15 +460,13 @@ public class GuiHealthImagePanel extends JPanel {
                                 + result.substring("ERROR_AI: ".length())
                                 + "\n\nYour uploaded image and record are safe -"
                                 + " you can try Analyse again later.");
-                        JOptionPane.showMessageDialog(GuiHealthImagePanel.this,
-                                "AI observation failed: " + result.substring("ERROR_AI: ".length()),
-                                "AI unavailable", JOptionPane.WARNING_MESSAGE);
+                        GuiDialog.showWarning(GuiHealthImagePanel.this, "AI Unavailable",
+                                "AI observation failed: " + result.substring("ERROR_AI: ".length()));
                     } else if (result != null && result.startsWith("ERROR_INPUT: ")) {
                         resultArea.setText("The observation could not run.\n\n"
                                 + result.substring("ERROR_INPUT: ".length()));
-                        JOptionPane.showMessageDialog(GuiHealthImagePanel.this,
-                                result.substring("ERROR_INPUT: ".length()),
-                                "Observation not started", JOptionPane.WARNING_MESSAGE);
+                        GuiDialog.showWarning(GuiHealthImagePanel.this, "Observation Not Started",
+                                result.substring("ERROR_INPUT: ".length()));
                     } else {
                         resultArea.setText(result == null ? "" : result);
                         resultArea.setCaretPosition(0);
@@ -500,36 +491,17 @@ public class GuiHealthImagePanel extends JPanel {
 
     // ---------- preview rendering ----------
 
-    /** Shows the pending image scaled to fit the preview box, aspect ratio
-     *  preserved (letterboxed, never stretched). */
+    /** Shows the pending image scaled to fit the preview box, aspect ratio preserved. */
     private void updatePreview() {
         if (pendingImage == null) {
             return;
         }
-        int iw = pendingImage.getWidth();
-        int ih = pendingImage.getHeight();
-        // Scale to fit inside PREVIEW_W x PREVIEW_H, keeping the ratio.
-        int w;
-        int h;
-        if ((double) iw / PREVIEW_W > (double) ih / PREVIEW_H) {
-            w = PREVIEW_W;
-            h = Math.max(1, (int) Math.round((double) ih * PREVIEW_W / iw));
-        } else {
-            h = PREVIEW_H;
-            w = Math.max(1, (int) Math.round((double) iw * PREVIEW_H / ih));
-        }
-        BufferedImage scaled = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = scaled.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-                RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        g.drawImage(pendingImage, 0, 0, w, h, null);
-        g.dispose();
-        previewLabel.setIcon(new javax.swing.ImageIcon(scaled));
+        previewLabel.setIcon(new javax.swing.ImageIcon(
+                GuiTheme.scaleImageToFit(pendingImage, PREVIEW_W, PREVIEW_H)));
         previewLabel.setText(null);
     }
 
     private void errorDialog(String message) {
-        JOptionPane.showMessageDialog(this, message,
-                "Health image", JOptionPane.ERROR_MESSAGE);
+        GuiDialog.showError(this, "Health Image", message);
     }
 }

@@ -27,6 +27,9 @@ public class PillBoxController {
     /** AI Visual Health Observation records (arrays + counter, no Collections). */
     private HealthImageRecord[] healthImages = new HealthImageRecord[HealthImageRecord.MAX_RECORDS];
     private int healthImageCount = 0;
+    /** AI Traditional Chinese Medicine Assistant records (plain array + counter, no Collections). */
+    private TCMAssessment[] tcmAssessments = new TCMAssessment[TCMAssessment.MAX_ASSESSMENTS];
+    private int tcmAssessmentCount = 0;
 
     private String currentDay = "MON";     // simulated day
     private String currentTime = "08:00";  // simulated time
@@ -34,8 +37,12 @@ public class PillBoxController {
     private AlarmSchedule schedule = new AlarmSchedule();
     private AlertManager alerts = new AlertManager();
     private FileManager files = new FileManager();
+    private TCMFileManager tcmFiles = new TCMFileManager();
     private ReportGenerator reports = new ReportGenerator();
     private AIHelper ai = new AIHelper();
+
+    /** Read-only access to the shared AIHelper for modular AI services. */
+    public AIHelper getAIHelper() { return ai; }
 
     // ---------- storage helpers (used by FileManager too) ----------
 
@@ -54,7 +61,12 @@ public class PillBoxController {
     }
 
     public boolean addLog(DoseLog d) {
-        if (logCount >= logs.length) return false;
+        if (d == null) return false;
+        if (logCount >= logs.length) {
+            DoseLog[] grown = new DoseLog[logs.length * 2];
+            System.arraycopy(logs, 0, grown, 0, logCount);
+            logs = grown;
+        }
         logs[logCount] = d;
         logCount++;
         return true;
@@ -112,12 +124,14 @@ public class PillBoxController {
         if (c == null) {
             return "Only caregivers can upload health images.";
         }
+        if (record == null) {
+            return "Health image record is missing.";
+        }
         if (!c.looksAfter(record.getPatientId())) {
             return "This patient is not linked to you, so you cannot upload images for them.";
         }
-        if (record == null || findHealthImage(record.getRecordId()) != null) {
-            return "Record id " + (record == null ? "?" : record.getRecordId())
-                    + " is already used.";
+        if (findHealthImage(record.getRecordId()) != null) {
+            return "Record id " + record.getRecordId() + " is already used.";
         }
         if (!addHealthImage(record)) {
             return "The record list is full (max " + HealthImageRecord.MAX_RECORDS + ").";
@@ -270,6 +284,7 @@ public class PillBoxController {
      *  Also restores the simulated day/time saved from the last run (if any). */
     public void initialize() {
         files.loadAll(this);
+        tcmAssessmentCount = tcmFiles.loadAssessments(tcmAssessments);
         String[] savedTime = files.loadSimulatedTime();
         if (savedTime != null) {
             // Trust only valid saved values; otherwise keep the MON 08:00 default.
@@ -297,6 +312,7 @@ public class PillBoxController {
     /** Saves all data to the .txt files (call this when the program exits). */
     public void saveAll() {
         files.saveAll(this);
+        tcmFiles.saveAssessments(tcmAssessments, tcmAssessmentCount);
         files.saveSimulatedTime(currentDay, currentTime);
     }
 
@@ -326,11 +342,16 @@ public class PillBoxController {
             healthImages[i] = null;
         }
         healthImageCount = 0;
+        for (int i = 0; i < tcmAssessmentCount; i++) {
+            tcmAssessments[i] = null;
+        }
+        tcmAssessmentCount = 0;
         // 2. Reset the simulated clock.
         currentDay = "MON";
         currentTime = "08:00";
         // 3. Clear the data files (and the settings + alert logs), keeping the files.
         files.resetAllData();
+        tcmFiles.resetAllTCMData();
     }
 
     /** Temporary accounts so the team can test before file loading works. */
@@ -361,6 +382,9 @@ public class PillBoxController {
 
     /** Finds a user (patient or caregiver) by username OR system id. */
     public User findUserByLogin(String login) {
+        if (login == null || login.isEmpty()) {
+            return null;
+        }
         Patient p = findPatient(login);
         if (p != null) {
             return p;
@@ -369,14 +393,13 @@ public class PillBoxController {
         if (c != null) {
             return c;
         }
-        // Not an id - try usernames (id login already matched above).
         for (int i = 0; i < patientCount; i++) {
-            if (patients[i].getUsername().equals(login)) {
+            if (patients[i].matchesLogin(login)) {
                 return patients[i];
             }
         }
         for (int i = 0; i < caregiverCount; i++) {
-            if (caregivers[i].getUsername().equals(login)) {
+            if (caregivers[i].matchesLogin(login)) {
                 return caregivers[i];
             }
         }
@@ -646,6 +669,37 @@ public class PillBoxController {
         }
 
     /**
+     * Records a single scheduled dose as MISSED on the current simulated day,
+     * persists immediately, and sends a simulated missed-dose alert to the
+     * linked caregiver (if any). Does not deduct stock.
+     */
+    public String markDoseMissed(Patient p, String medId)
+            throws MedicationNotFoundException, InvalidInputException {
+        Medication med = p.findMedication(medId);
+        if (med == null) {
+            throw new MedicationNotFoundException("No medicine with id " + medId + ".");
+        }
+        if (!med.runsOn(currentDay)) {
+            throw new InvalidInputException(med.getName() + " is not scheduled on " + currentDay + ".");
+        }
+        String date = getSimulatedDate();
+        String existing = loggedStatus(p.getId(), med.getName(), date, med.getTime());
+        if (existing != null) {
+            throw new InvalidInputException(alreadyProcessedMessage(med.getName(), med.getTime(), existing));
+        }
+        addLog(new DoseLog(p.getId(), med.getName(), date, med.getTime(), "MISSED"));
+        files.saveAll(this);
+
+        String result = "Dose recorded as MISSED: " + med.getName() + " (" + med.getTime() + ").";
+        Caregiver c = findCaregiver(p.getCaregiverId());
+        if (c != null) {
+            result = result + "\n" + alerts.missedDoseAlert(c, p, med,
+                    date + " " + currentTime);
+        }
+        return result;
+    }
+
+    /**
      * Returns the medicines currently due for one patient (inside the
      * confirmation window [dose time, dose time + 30 min) on the simulated
      * day). The GUI uses this to present a selectable list; dose confirmation
@@ -792,10 +846,11 @@ public class PillBoxController {
                               String dose, String time, String days, int stock,
                               String remarks) throws InvalidInputException {
         Patient p = findPatient(patientId);
-        if (p == null || !c.looksAfter(patientId)) {
+        if (p == null || c == null || !c.looksAfter(patientId)) {
             throw new InvalidInputException("Invalid patient.");
         }
-        if (medId.isEmpty() || name.isEmpty() || dose.isEmpty()
+        if (medId == null || name == null || dose == null || time == null || days == null
+                || medId.isEmpty() || name.isEmpty() || dose.isEmpty()
                 || medId.contains("|") || name.contains("|") || dose.contains("|")) {
             throw new InvalidInputException("Fields cannot be empty or contain '|'.");
         }
@@ -814,8 +869,12 @@ public class PillBoxController {
         if (stock < 0) {
             throw new InvalidInputException("Stock cannot be negative.");
         }
+        if (stock > 999) {
+            throw new InvalidInputException("Stock cannot exceed 999 pills.");
+        }
 
-        Medication m = new Medication(medId, patientId, name, dose, time, days, stock, remarks.replace("|", " "));
+        String safeRemarks = (remarks == null) ? "" : remarks.replace("|", " ");
+        Medication m = new Medication(medId, patientId, name, dose, time, days, stock, safeRemarks);
         if (!p.addMedication(m)) {
             throw new InvalidInputException("Medicine list is full.");
         }
@@ -1001,6 +1060,331 @@ public class PillBoxController {
             return "AI summary unavailable (" + e.getMessage() + ").\n"
                     + "Summary: " + p.getName() + " took " + taken + " doses and missed " + missed + " doses this week.";
         }
+    }
+
+    // ---------- Caregiver selected-patient isolated queries (plain arrays, no Collections) ----------
+
+    /** Returns all Patient accounts linked to this caregiver (never unlinked patients). */
+    public Patient[] getLinkedPatients(Caregiver c) {
+        if (c == null) {
+            return new Patient[0];
+        }
+        int validCount = 0;
+        for (int i = 0; i < c.getPatientCount(); i++) {
+            if (findPatient(c.getPatientId(i)) != null) {
+                validCount++;
+            }
+        }
+        Patient[] result = new Patient[validCount];
+        int idx = 0;
+        for (int i = 0; i < c.getPatientCount(); i++) {
+            Patient p = findPatient(c.getPatientId(i));
+            if (p != null) {
+                result[idx++] = p;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Validates the caregiver-patient link before returning a Patient.
+     * Returns null if the caregiver is null or does not look after patientId.
+     */
+    public Patient getAuthorisedPatient(Caregiver c, String patientId) {
+        if (c == null || patientId == null || patientId.isEmpty() || !c.looksAfter(patientId)) {
+            return null;
+        }
+        return findPatient(patientId);
+    }
+
+    /** Returns ONLY the selected linked patient's medications (empty if unauthorised). */
+    public Medication[] getMedicationsFor(Caregiver c, String patientId) {
+        Patient p = getAuthorisedPatient(c, patientId);
+        if (p == null) {
+            return new Medication[0];
+        }
+        Medication[] meds = new Medication[p.getMedCount()];
+        for (int i = 0; i < p.getMedCount(); i++) {
+            meds[i] = p.getMedication(i);
+        }
+        return meds;
+    }
+
+    /** Returns ONLY the selected linked patient's dose logs, newest first (empty if unauthorised). */
+    public DoseLog[] getDoseLogsFor(Caregiver c, String patientId) {
+        Patient p = getAuthorisedPatient(c, patientId);
+        if (p == null) {
+            return new DoseLog[0];
+        }
+        int count = 0;
+        for (int i = 0; i < logCount; i++) {
+            if (logs[i].getPatientId().equals(p.getId())) {
+                count++;
+            }
+        }
+        DoseLog[] out = new DoseLog[count];
+        int idx = 0;
+        for (int i = logCount - 1; i >= 0; i--) {
+            if (logs[i].getPatientId().equals(p.getId())) {
+                out[idx++] = logs[i];
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Returns {taken, skipped, missed} counts for ONLY the selected linked patient.
+     * Returns {0, 0, 0} if unauthorised.
+     */
+    public int[] getAdherenceSummaryFor(Caregiver c, String patientId) {
+        int[] stats = new int[]{0, 0, 0};
+        Patient p = getAuthorisedPatient(c, patientId);
+        if (p == null) {
+            return stats;
+        }
+        for (int i = 0; i < logCount; i++) {
+            if (logs[i].getPatientId().equals(p.getId())) {
+                String st = logs[i].getStatus();
+                if ("TAKEN".equalsIgnoreCase(st)) stats[0]++;
+                else if ("SKIPPED".equalsIgnoreCase(st)) stats[1]++;
+                else if ("MISSED".equalsIgnoreCase(st)) stats[2]++;
+            }
+        }
+        return stats;
+    }
+
+    /**
+     * Returns saved alerts for ONLY the selected linked patient (newest first)
+     * as rows of {timestamp, patientLabel, message}.
+     * Enforces caregiver ownership via getAuthorisedPatient before reading.
+     */
+    public String[][] getAlertsFor(Caregiver c, String patientId) {
+        Patient selected = getAuthorisedPatient(c, patientId);
+        if (selected == null) {
+            return new String[0][0];
+        }
+        File file = new File(AlertManager.ALERT_FILE);
+        if (!file.exists()) {
+            return new String[0][0];
+        }
+        // Grow plain 2D array dynamically if needed (zero Java Collections)
+        String[][] temp = new String[64][3];
+        int count = 0;
+        String targetLabel = selected.getId() + " - " + selected.getName();
+        try (Scanner sc = new Scanner(file)) {
+            while (sc.hasNextLine()) {
+                String[] parts = sc.nextLine().split("\\|", -1);
+                if (parts.length < 3 || !parts[1].equals(c.getId())) {
+                    continue;
+                }
+                if (alertMatchesPatient(parts[2], selected)) {
+                    if (count >= temp.length) {
+                        String[][] grown = new String[temp.length * 2][3];
+                        System.arraycopy(temp, 0, grown, 0, count);
+                        temp = grown;
+                    }
+                    temp[count][0] = parts[0];
+                    temp[count][1] = targetLabel;
+                    temp[count][2] = parts[2];
+                    count++;
+                }
+            }
+        } catch (IOException e) {
+            return new String[0][0];
+        }
+        // Return newest first
+        String[][] out = new String[count][3];
+        for (int i = 0; i < count; i++) {
+            out[i] = temp[count - 1 - i];
+        }
+        return out;
+    }
+
+    /** Checks whether a stored alert message belongs to the specified linked patient. */
+    public static boolean alertMatchesPatient(String message, Patient p) {
+        if (message == null || message.isEmpty() || p == null) {
+            return false;
+        }
+        String trimmed = message.trim();
+        if (trimmed.startsWith("EMERGENCY: ")) {
+            trimmed = trimmed.substring("EMERGENCY: ".length()).trim();
+        } else if (trimmed.startsWith("Low stock: ")) {
+            trimmed = trimmed.substring("Low stock: ".length()).trim();
+        }
+        String pname = p.getName();
+        if (pname != null && !pname.isEmpty()) {
+            String lowerMsg = trimmed.toLowerCase();
+            String lowerName = pname.toLowerCase();
+            if (lowerMsg.equals(lowerName) || lowerMsg.startsWith(lowerName + " ")
+                    || lowerMsg.startsWith(lowerName + ".") || lowerMsg.startsWith(lowerName + ",")) {
+                return true;
+            }
+        }
+        return message.contains(p.getId());
+    }
+
+    // ---------- AI Traditional Chinese Medicine Assistant (privacy-enforced) ----------
+
+    /** Returns the next gap-safe TCM assessment ID (TCM0001..TCM9999). */
+    public String nextTCMAssessmentId() {
+        for (int n = 1; n <= 9999; n++) {
+            String candidate = String.format("TCM%04d", n);
+            if (findTCMAssessment(candidate) == null) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /** Finds a saved TCM assessment by its ID, or returns null. */
+    public TCMAssessment findTCMAssessment(String assessmentId) {
+        if (assessmentId == null) {
+            return null;
+        }
+        for (int i = 0; i < tcmAssessmentCount; i++) {
+            if (tcmAssessments[i].getAssessmentId().equals(assessmentId)) {
+                return tcmAssessments[i];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Creates and persists a TCM assessment for the logged-in patient.
+     * Ownership is strictly bound to the authenticated Patient object, and any
+     * retained photograph is stored privately under data/tcm_assessments/images/.
+     * Never modifies any medication, stock, or dose schedule.
+     */
+    public TCMAssessment createAndSaveTCMAssessment(Patient patient,
+                                                    TCMAssessmentResult result,
+                                                    String dateTime,
+                                                    String patientInput,
+                                                    TCMImageRecord imageToSave)
+            throws InvalidInputException, InvalidTCMImageException {
+        if (patient == null) {
+            throw new InvalidInputException("Only a logged-in patient can save a TCM assessment.");
+        }
+        if (result == null) {
+            throw new InvalidInputException("Assessment result is missing.");
+        }
+        if (tcmAssessmentCount >= tcmAssessments.length) {
+            throw new InvalidInputException("Assessment history is full (max "
+                    + TCMAssessment.MAX_ASSESSMENTS + "). Please delete older records first.");
+        }
+        String assessmentId = nextTCMAssessmentId();
+        if (assessmentId == null) {
+            throw new InvalidInputException("No free TCM assessment IDs remain.");
+        }
+        String storedImagePath = "-";
+        if (imageToSave != null && result.getAssessmentType().isImageBased()) {
+            storedImagePath = tcmFiles.saveAssessmentImage(
+                    imageToSave, assessmentId, patient.getId(), result.getAssessmentType());
+        }
+        TCMAssessment record = new TCMAssessment(
+                assessmentId,
+                patient.getId(),
+                result.getAssessmentType(),
+                dateTime,
+                storedImagePath,
+                patientInput,
+                result);
+        tcmAssessments[tcmAssessmentCount] = record;
+        tcmAssessmentCount++;
+        tcmFiles.saveAssessments(tcmAssessments, tcmAssessmentCount);
+        return record;
+    }
+
+    /**
+     * Returns saved TCM assessments for patientId (newest first) ONLY if the
+     * requester is authorised:
+     *   - Patient: must match patientId (strict self-only access)
+     *   - Caregiver: must satisfy caregiver.looksAfter(patientId)
+     * Unauthorised callers always receive an empty array (never another patient's data).
+     */
+    public TCMAssessment[] getTCMAssessmentsFor(User requester, String patientId) {
+        if (requester == null || patientId == null || patientId.isEmpty()) {
+            return new TCMAssessment[0];
+        }
+        boolean authorised = false;
+        if (requester instanceof Patient) {
+            authorised = requester.getId().equals(patientId);
+        } else if (requester instanceof Caregiver) {
+            authorised = ((Caregiver) requester).looksAfter(patientId);
+        }
+        if (!authorised) {
+            return new TCMAssessment[0];
+        }
+
+        int count = 0;
+        for (int i = 0; i < tcmAssessmentCount; i++) {
+            if (tcmAssessments[i].getPatientId().equals(patientId)) {
+                count++;
+            }
+        }
+        TCMAssessment[] out = new TCMAssessment[count];
+        int idx = 0;
+        for (int i = tcmAssessmentCount - 1; i >= 0; i--) {
+            if (tcmAssessments[i].getPatientId().equals(patientId)) {
+                out[idx++] = tcmAssessments[i];
+            }
+        }
+        return out;
+    }
+
+    /** Returns authorised TCM assessments filtered to one assessment type (newest first). */
+    public TCMAssessment[] getTCMAssessmentsByType(User requester,
+                                                   String patientId,
+                                                   TCMAssessmentType type) {
+        TCMAssessment[] all = getTCMAssessmentsFor(requester, patientId);
+        if (type == null) {
+            return all;
+        }
+        int count = 0;
+        for (int i = 0; i < all.length; i++) {
+            if (all[i].getAssessmentType() == type) {
+                count++;
+            }
+        }
+        TCMAssessment[] filtered = new TCMAssessment[count];
+        int idx = 0;
+        for (int i = 0; i < all.length; i++) {
+            if (all[i].getAssessmentType() == type) {
+                filtered[idx++] = all[i];
+            }
+        }
+        return filtered;
+    }
+
+    /**
+     * Deletes one TCM assessment record and its stored image file (if any).
+     * Strictly restricted to the owning patient; throws InvalidInputException otherwise.
+     */
+    public void deleteTCMAssessment(Patient requester, String assessmentId)
+            throws InvalidInputException {
+        if (requester == null) {
+            throw new InvalidInputException("Only the patient who owns this record can delete it.");
+        }
+        int foundIndex = -1;
+        for (int i = 0; i < tcmAssessmentCount; i++) {
+            if (tcmAssessments[i].getAssessmentId().equals(assessmentId)) {
+                foundIndex = i;
+                break;
+            }
+        }
+        if (foundIndex < 0) {
+            throw new InvalidInputException("Assessment " + assessmentId + " was not found.");
+        }
+        TCMAssessment target = tcmAssessments[foundIndex];
+        if (!target.getPatientId().equals(requester.getId())) {
+            throw new InvalidInputException("Access denied: you can only delete your own assessments.");
+        }
+        tcmFiles.deleteStoredImage(target.getImagePath());
+        for (int i = foundIndex; i < tcmAssessmentCount - 1; i++) {
+            tcmAssessments[i] = tcmAssessments[i + 1];
+        }
+        tcmAssessments[tcmAssessmentCount - 1] = null;
+        tcmAssessmentCount--;
+        tcmFiles.saveAssessments(tcmAssessments, tcmAssessmentCount);
     }
 
     // ---------- helper ----------

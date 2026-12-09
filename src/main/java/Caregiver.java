@@ -25,12 +25,19 @@ public class Caregiver extends User {
 
     public void setPhone(String phone) { this.phone = phone; }
 
-    /** Links a patient id to this caregiver. Returns false if full. */
+    /** Links a patient id to this caregiver (ignores null/empty and duplicates). Returns false if full. */
     public boolean addPatientId(String patientId) {
+        if (patientId == null || patientId.trim().isEmpty()) {
+            return false;
+        }
+        String trimmed = patientId.trim();
+        if (looksAfter(trimmed)) {
+            return true;
+        }
         if (patientCount >= MAX_PATIENTS) {
             return false;
         }
-        patientIds[patientCount] = patientId;
+        patientIds[patientCount] = trimmed;
         patientCount++;
         return true;
     }
@@ -51,8 +58,14 @@ public class Caregiver extends User {
 
     /** Console only: lets the caregiver change their own name and password. */
     public void modifyAccount() {
-        setName(InputHelper.readNonEmpty("New name: "));
-        setPassword(InputHelper.readNonEmpty("New password: "));
+        String newName = InputHelper.readNonEmpty("New name: ");
+        String newPw = InputHelper.readNonEmpty("New password (min 4 characters): ");
+        if (!InputHelper.isValidPassword(newPw)) {
+            System.out.println("Password must be at least 4 characters and must not contain '|'.");
+            return;
+        }
+        setName(newName);
+        setPassword(newPw);
         System.out.println("Account updated.");
     }
 
@@ -111,6 +124,7 @@ public class Caregiver extends User {
                         break;
                     case 8:
                         modifyAccount();
+                        controller.saveAll();
                         break;
                     case 0:
                         System.out.println("Logged out.");

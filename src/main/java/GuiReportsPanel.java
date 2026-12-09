@@ -1,12 +1,12 @@
 import java.awt.BorderLayout;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
@@ -34,56 +34,59 @@ public class GuiReportsPanel extends JPanel {
      *  array holds the real ids passed to the controller. */
     private final JComboBox<String> patientBox = new JComboBox<>();
     private String[] patientIds = new String[0];
+    private boolean updatingDropdown = false;
     private final JTextArea contentArea = new JTextArea(14, 36);
     private final JLabel statusLabel = new JLabel(" ", JLabel.CENTER);
-    private final JButton reportButton = GuiTheme.primaryButton("Generate weekly report");
-    private final JButton aiButton = GuiTheme.primaryButton("AI weekly summary");
+    private final JButton reportButton = GuiTheme.macaronButton("Generate Weekly Report", GuiTheme.ButtonTone.PASTEL_BLUE);
+    private final JButton aiButton = GuiTheme.macaronButton("AI Weekly Summary", GuiTheme.ButtonTone.SOFT_TEAL);
 
     public GuiReportsPanel(GuiMain app) {
         this.app = app;
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setOpaque(false);
 
-        headerLabel.setFont(GuiTheme.TITLE_FONT);
-        headerLabel.setForeground(GuiTheme.TEXT_DARK);
-        headerLabel.setAlignmentX(CENTER_ALIGNMENT);
-        add(Box.createVerticalStrut(14));
-        add(headerLabel);
-        add(Box.createVerticalStrut(4));
-        JLabel sub = GuiTheme.hint("Weekly adherence report and AI-generated summary");
-        sub.setAlignmentX(CENTER_ALIGNMENT);
-        add(sub);
+        add(Box.createVerticalStrut(6));
+        add(GuiTheme.pageHeader(headerLabel,
+                "Weekly adherence report and AI-generated caregiver summary",
+                "<  Back", e -> goBack()));
         add(Box.createVerticalStrut(12));
 
-        // ---- patient selector card ----
-        JPanel selectorCard = GuiTheme.card(470, 90);
+        // ---- patient selector Bento card ----
+        JPanel selectorCard = GuiTheme.card();
+        selectorCard.setPreferredSize(new Dimension(660, 96));
+        selectorCard.setMaximumSize(new Dimension(680, 110));
+        selectorCard.setAlignmentX(CENTER_ALIGNMENT);
         selectorCard.setLayout(new BoxLayout(selectorCard, BoxLayout.Y_AXIS));
         patientBox.setFont(GuiTheme.BODY_FONT);
         patientBox.setBackground(GuiTheme.CARD);
         patientBox.setForeground(GuiTheme.TEXT_DARK);
-        JPanel selectorRow = new JPanel();
+        patientBox.addActionListener(e -> onPatientChanged());
+        JPanel selectorRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
         selectorRow.setOpaque(false);
         selectorRow.add(GuiTheme.label("Patient:"));
-        selectorRow.add(Box.createHorizontalStrut(8));
         selectorRow.add(patientBox);
         selectorCard.add(selectorRow);
 
         statusLabel.setFont(GuiTheme.SMALL_FONT);
-        statusLabel.setForeground(GuiTheme.PRIMARY_DARK);
+        statusLabel.setForeground(GuiTheme.PRIMARY);
         statusLabel.setAlignmentX(CENTER_ALIGNMENT);
-        selectorCard.add(Box.createVerticalStrut(4));
+        selectorCard.add(Box.createVerticalStrut(6));
         selectorCard.add(statusLabel);
         add(selectorCard);
 
-        add(Box.createVerticalStrut(10));
+        add(Box.createVerticalStrut(12));
 
-        // ---- result card ----
-        JPanel card = GuiTheme.card(470, 280);
+        // ---- result Bento card ----
+        JPanel card = GuiTheme.card();
+        card.setPreferredSize(new Dimension(660, 310));
+        card.setMaximumSize(new Dimension(680, 340));
+        card.setAlignmentX(CENTER_ALIGNMENT);
         card.setLayout(new BorderLayout());
         contentArea.setEditable(false);
         contentArea.setFont(GuiTheme.BODY_FONT);
+        contentArea.setForeground(GuiTheme.TEXT_DARK);
         contentArea.setBackground(GuiTheme.BACKGROUND);
-        contentArea.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        contentArea.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
         contentArea.setLineWrap(true);
         contentArea.setWrapStyleWord(true);
         JScrollPane scroll = new JScrollPane(contentArea);
@@ -91,56 +94,82 @@ public class GuiReportsPanel extends JPanel {
         card.add(scroll, BorderLayout.CENTER);
         add(card);
 
-        add(Box.createVerticalStrut(12));
+        add(Box.createVerticalStrut(14));
 
         // ---- buttons ----
-        JPanel row = new JPanel();
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
         row.setOpaque(false);
+        row.setMaximumSize(new Dimension(680, 48));
+        reportButton.setPreferredSize(new Dimension(210, 38));
+        aiButton.setPreferredSize(new Dimension(190, 38));
         reportButton.addActionListener(e -> runInBackground("report"));
         aiButton.addActionListener(e -> runInBackground("ai"));
-        row.add(reportButton);
-        row.add(Box.createHorizontalStrut(12));
-        row.add(aiButton);
-        JButton back = GuiTheme.secondaryButton("Back");
+        JButton back = GuiTheme.pillButton(
+                "<  Back", GuiTheme.CARD, GuiTheme.TEXT_DARK, GuiTheme.BORDER);
         back.addActionListener(e -> goBack());
         row.add(back);
+        row.add(reportButton);
+        row.add(aiButton);
         add(row);
 
         add(Box.createVerticalGlue());
     }
 
-    /**
-     * Returns to the caregiver dashboard if one is logged in; otherwise to
-     * the welcome menu (covers direct entry without a login session).
-     */
     private void goBack() {
-        if (caregiver != null) {
-            app.showScreen(GuiMain.CAREGIVER);
-        } else {
-            app.showScreen(GuiMain.WELCOME);
-        }
+        app.goBackOr(caregiver != null ? GuiMain.CAREGIVER : GuiMain.WELCOME);
     }
 
     /** Called by the caregiver screen when it opens the reports view.
      *  Rebuilds the patient dropdown from the backend, so newly registered
      *  patients appear without restarting. */
     public void openFor(Caregiver c) {
+        openFor(c, null);
+    }
+
+    /** Opens Reports & AI pre-selected to the caregiver's active selected patient. */
+    public void openFor(Caregiver c, String selectedPatientId) {
         this.caregiver = c;
-        headerLabel.setText("Reports & AI - caregiver: " + c.getName());
         contentArea.setText("");
         statusLabel.setText(" ");
 
-        patientBox.removeAllItems();
-        patientIds = new String[c.getPatientCount()];
-        for (int i = 0; i < c.getPatientCount(); i++) {
-            String pid = c.getPatientId(i);
-            Patient p = app.getController().findPatient(pid);
-            String pname = (p == null) ? pid : p.getName();
-            patientIds[i] = pid;
-            patientBox.addItem(pid + " - " + pname);
+        updatingDropdown = true;
+        try {
+            patientBox.removeAllItems();
+            Patient[] linked = app.getController().getLinkedPatients(c);
+            patientIds = new String[linked.length];
+            int matchIdx = 0;
+            for (int i = 0; i < linked.length; i++) {
+                patientIds[i] = linked[i].getId();
+                patientBox.addItem(linked[i].getId() + " - " + linked[i].getName());
+                if (linked[i].getId().equals(selectedPatientId)) {
+                    matchIdx = i;
+                }
+            }
+            if (patientBox.getItemCount() == 0) {
+                patientBox.addItem("(no patients registered)");
+                headerLabel.setText("Reports & AI - " + c.getName());
+            } else {
+                patientBox.setSelectedIndex(matchIdx);
+                Patient active = linked[matchIdx];
+                headerLabel.setText("Reports & AI - " + active.getName() + " (" + active.getId() + ")");
+            }
+        } finally {
+            updatingDropdown = false;
         }
-        if (patientBox.getItemCount() == 0) {
-            patientBox.addItem("(no patients registered)");
+    }
+
+    private void onPatientChanged() {
+        if (updatingDropdown || caregiver == null) {
+            return;
+        }
+        int idx = patientBox.getSelectedIndex();
+        if (idx >= 0 && idx < patientIds.length) {
+            Patient active = app.getController().getAuthorisedPatient(caregiver, patientIds[idx]);
+            if (active != null) {
+                headerLabel.setText("Reports & AI - " + active.getName() + " (" + active.getId() + ")");
+            }
+            contentArea.setText("");
+            statusLabel.setText(" ");
         }
     }
 
@@ -150,31 +179,24 @@ public class GuiReportsPanel extends JPanel {
      */
     private void runInBackground(final String operation) {
         if (caregiver == null) {
-            JOptionPane.showMessageDialog(this, "Please log in as a caregiver first.",
-                    "Not logged in", JOptionPane.WARNING_MESSAGE);
+            GuiDialog.showWarning(this, "Not Logged In", "Please log in as a caregiver first.");
             return;
         }
         if (caregiver.getPatientCount() == 0) {
-            JOptionPane.showMessageDialog(this,
-                    "You have no registered patients yet.\nRegister a patient first.",
-                    "No patients", JOptionPane.WARNING_MESSAGE);
+            GuiDialog.showWarning(this, "No Patients",
+                    "You have no registered patients yet.\nRegister a patient first.");
             return;
         }
         int selected = patientBox.getSelectedIndex();
         if (selected < 0 || selected >= patientIds.length) {
-            JOptionPane.showMessageDialog(this, "Please select a patient.",
-                    "Patient required", JOptionPane.WARNING_MESSAGE);
+            GuiDialog.showWarning(this, "Patient Required", "Please select a patient.");
             return;
         }
-        // Real patient id from the dropdown, not typed text.
         final String patientId = patientIds[selected];
 
-        // Fast pre-check on the event thread so invalid ids never spawn a worker.
         if (app.getController().findPatient(patientId) == null
                 || !caregiver.looksAfter(patientId)) {
-            JOptionPane.showMessageDialog(this,
-                    "Patient not found or not linked to you.",
-                    "Invalid patient", JOptionPane.ERROR_MESSAGE);
+            GuiDialog.showError(this, "Invalid Patient", "Patient not found or not linked to you.");
             return;
         }
 
@@ -198,8 +220,7 @@ public class GuiReportsPanel extends JPanel {
                     String result = get();
                     if (result != null && result.startsWith("ERROR: ")) {
                         statusLabel.setText("Failed");
-                        JOptionPane.showMessageDialog(GuiReportsPanel.this,
-                                result.substring(7), "Request failed", JOptionPane.ERROR_MESSAGE);
+                        GuiDialog.showError(GuiReportsPanel.this, "Request Failed", result.substring(7));
                     } else {
                         statusLabel.setText("Done");
                         contentArea.setText(result);
@@ -207,9 +228,8 @@ public class GuiReportsPanel extends JPanel {
                     }
                 } catch (Exception ex) {
                     statusLabel.setText("Failed");
-                    JOptionPane.showMessageDialog(GuiReportsPanel.this,
-                            "The operation could not be completed.", "Request failed",
-                            JOptionPane.ERROR_MESSAGE);
+                    GuiDialog.showError(GuiReportsPanel.this, "Request Failed",
+                            "The operation could not be completed.");
                 }
             }
         }.execute();

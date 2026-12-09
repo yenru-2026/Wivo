@@ -92,11 +92,6 @@ public class AlarmSchedule {
         }
     }
 
-    /** Minutes since midnight converted back to "HH:mm". */
-    static String minutesToTime(int minutes) {
-        return String.format("%02d:%02d", minutes / 60, minutes % 60);
-    }
-
     /** True if nowMinutes is inside the confirmation window [dose time, dose time + 30) of this medicine. */
     static boolean isDueAt(String doseTime, int nowMinutes) {
         int t = toMinutes(doseTime);

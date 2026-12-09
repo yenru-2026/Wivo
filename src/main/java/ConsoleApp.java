@@ -100,6 +100,7 @@ public class ConsoleApp {
         }
         String phone = InputHelper.readPhone("Phone (e.g. 012-3456789): ");
         if (controller.addCaregiver(new Caregiver(id, name, password, phone))) {
+            controller.saveAll();
             System.out.println("Caregiver account " + id + " created. You can now log in.");
         } else {
             System.out.println("The system is full, cannot add more caregivers.");
