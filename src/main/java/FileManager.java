@@ -48,11 +48,12 @@ public class FileManager {
         if (f1.exists()) {
             try (Scanner sc = new Scanner(f1)) {
                 while (sc.hasNextLine()) {
-                    String[] p = sc.nextLine().split("\\|", -1);
-                    // New format: id|name|username|password|role|extra (6+ fields).
-                    // Old format:  id|name|password|role|extra    (5 fields) - the
-                    // username then defaults to the id, so old accounts keep working.
-                    if (p.length >= 6) {
+                    String raw = sc.nextLine();
+                    if (raw == null || raw.trim().isEmpty()) {
+                        continue;
+                    }
+                    String[] p = raw.split("\\|", -1);
+                    if (p.length >= 6 && !p[0].trim().isEmpty() && !p[1].trim().isEmpty()) {
                         if (p[4].equals("PATIENT")) {
                             controller.addPatient(new Patient(p[0], p[1], p[3], p[5]));
                         } else if (p[4].equals("CAREGIVER")) {

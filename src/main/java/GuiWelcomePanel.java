@@ -1,16 +1,16 @@
+import java.awt.Dimension;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 /**
- * Welcome / start screen (GUI phase, Member 1).
+ * Welcome / start screen styled in the Clinical Calm Bento UI.
  * Entry points: login (patient or caregiver), caregiver registration, and
- * the Simulated Time Setting screen (a testing feature for the assignment,
- * usable without logging in - opens as its own screen).
- * Pure navigation - it only switches cards in GuiMain.
+ * Simulated Time Setting. Pure navigation via GuiMain.
  */
 public class GuiWelcomePanel extends JPanel {
 
@@ -19,37 +19,56 @@ public class GuiWelcomePanel extends JPanel {
     public GuiWelcomePanel(GuiMain app) {
         this.app = app;
         setOpaque(false);
-
-        // ---- column: heading + button group, centred both ways ----
         setLayout(new GridBagLayout());
 
-        JPanel column = new JPanel();
-        column.setOpaque(false);
-        column.setLayout(new BoxLayout(column, BoxLayout.Y_AXIS));
+        JPanel card = GuiTheme.card();
+        card.setPreferredSize(new Dimension(440, 350));
+        card.setMaximumSize(new Dimension(460, 380));
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
 
-        JLabel hello = GuiTheme.title("Welcome to your Smart Pill Box");
+        JLabel icon = new JLabel(GuiTheme.brandIcon());
+        icon.setAlignmentX(CENTER_ALIGNMENT);
+        card.add(Box.createVerticalStrut(6));
+        card.add(icon);
+        card.add(Box.createVerticalStrut(12));
+
+        JLabel hello = GuiTheme.title("Welcome to Wivo");
         hello.setAlignmentX(CENTER_ALIGNMENT);
-        column.add(hello);
-        column.add(Box.createVerticalStrut(24));
+        card.add(hello);
+        card.add(Box.createVerticalStrut(4));
 
-        column.add(GuiTheme.menuButton("Log in", e -> app.showScreen(GuiMain.LOGIN)));
-        column.add(Box.createVerticalStrut(12));
-        column.add(GuiTheme.menuButton("Register caregiver account",
-                e -> app.showScreen(GuiMain.REGISTER)));
+        JLabel sub = GuiTheme.hint("Calm daily medication management and AI wellness guidance");
+        sub.setAlignmentX(CENTER_ALIGNMENT);
+        card.add(sub);
+        card.add(Box.createVerticalStrut(24));
 
-        // Testing feature, below the main navigation choices.
-        column.add(Box.createVerticalStrut(12));
-        column.add(GuiTheme.menuButton("Simulated Time Setting",
-                e -> app.showScreen(GuiMain.SIMTIME)));
+        JButton loginBtn = GuiTheme.macaronButton("Log in", GuiTheme.ButtonTone.PRIMARY_GREEN);
+        loginBtn.setPreferredSize(new Dimension(260, 40));
+        loginBtn.setMaximumSize(new Dimension(260, 40));
+        loginBtn.setAlignmentX(CENTER_ALIGNMENT);
+        loginBtn.addActionListener(e -> app.showScreen(GuiMain.LOGIN));
+        card.add(loginBtn);
+        card.add(Box.createVerticalStrut(12));
 
-        column.add(Box.createVerticalStrut(18));
-        JLabel foot = GuiTheme.hint("Demo accounts: P001/1234 (patient) or C001/1234 (caregiver)");
-        foot.setAlignmentX(CENTER_ALIGNMENT);
-        column.add(foot);
+        JButton registerBtn = GuiTheme.macaronButton("Register Caregiver Account", GuiTheme.ButtonTone.LIGHT_LAVENDER);
+        registerBtn.setPreferredSize(new Dimension(260, 40));
+        registerBtn.setMaximumSize(new Dimension(260, 40));
+        registerBtn.setAlignmentX(CENTER_ALIGNMENT);
+        registerBtn.addActionListener(e -> app.showScreen(GuiMain.REGISTER));
+        card.add(registerBtn);
+        card.add(Box.createVerticalStrut(12));
+
+        JButton simTimeBtn = GuiTheme.macaronButton("Simulated Time Setting", GuiTheme.ButtonTone.PASTEL_BLUE);
+        simTimeBtn.setPreferredSize(new Dimension(260, 38));
+        simTimeBtn.setMaximumSize(new Dimension(260, 38));
+        simTimeBtn.setAlignmentX(CENTER_ALIGNMENT);
+        simTimeBtn.addActionListener(e -> app.showScreen(GuiMain.SIMTIME));
+        card.add(simTimeBtn);
 
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.gridx = 0; gbc.gridy = 0;
+        gbc.gridx = 0;
+        gbc.gridy = 0;
         gbc.anchor = GridBagConstraints.CENTER;
-        add(column, gbc);
+        add(card, gbc);
     }
 }

@@ -33,11 +33,19 @@ public class DoseLog {
 
     /** Builds a DoseLog from one line. Returns null if the line is bad. */
     public static DoseLog fromLine(String line) {
-        String[] p = line.split("\\|", -1);
-        if (p.length < 5) {
+        if (line == null || line.trim().isEmpty()) {
             return null;
         }
-        return new DoseLog(p[0], p[1], p[2], p[3], p[4]);
+        String[] p = line.split("\\|", -1);
+        if (p.length < 5 || p[0].trim().isEmpty() || p[1].trim().isEmpty()
+                || p[2].trim().isEmpty() || p[3].trim().isEmpty()) {
+            return null;
+        }
+        String st = p[4].trim();
+        if (!"TAKEN".equals(st) && !"MISSED".equals(st) && !"SKIPPED".equals(st)) {
+            return null;
+        }
+        return new DoseLog(p[0].trim(), p[1].trim(), p[2].trim(), p[3].trim(), st);
     }
 
     @Override

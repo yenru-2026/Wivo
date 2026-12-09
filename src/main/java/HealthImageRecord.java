@@ -86,8 +86,11 @@ public class HealthImageRecord {
      *  Returns null if the line is too short, the category is unknown, or
      *  the image path is outside the data/health_images/ directory. */
     public static HealthImageRecord fromLine(String line) {
+        if (line == null || line.trim().isEmpty()) {
+            return null;
+        }
         String[] p = line.split("\\|", -1);
-        if (p.length < 7) {
+        if (p.length < 7 || p[0].trim().isEmpty() || p[1].trim().isEmpty()) {
             return null;
         }
         // Validate the category against the known set; unknown -> skip the line.
